@@ -26,6 +26,8 @@ export default function ManagerDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
+  const [verified, setVerified] = useState(false);
+  const [registered, setRegistered] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -34,15 +36,21 @@ export default function ManagerDashboard() {
       collection(db, COLLECTIONS.INCIDENTS),
       where('propertyId', '==', user.propertyId),
     );
-    const unsub = onSnapshot(q, (snap) => {
+    const roster = query(collection(db, COLLECTIONS.USERS),
+      where('propertyId', '==', user.propertyId), where('role', '==', 'guest'));
+    const stop = onSnapshot(roster, { includeMetadataChanges: true }, snap => {
+      setRegistered(snap.metadata.fromCache || snap.metadata.hasPendingWrites ? null : snap.size);
+    }, () => setRegistered(null));
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+      setVerified(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() } as IncidentItem));
       // Sort: active first, then draft, then resolved
       const order: Record<string, number> = { active: 0, draft: 1, resolved: 2 };
       items.sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
       setIncidents(items);
       setLoading(false);
-    });
-    return unsub;
+    }, () => { setVerified(false); setLoading(false); });
+    return () => { unsub(); stop(); };
   }, [user?.propertyId]);
 
   const active = incidents.filter((i) => i.state === 'active');
@@ -53,7 +61,7 @@ export default function ManagerDashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Page header */}
+      {!verified && <p role="status">Waiting for current incident data. Counts may be incomplete.</p>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Dashboard</h1>
@@ -99,8 +107,8 @@ export default function ManagerDashboard() {
                 <Users className="w-5 h-5 text-blue-400" />
               </div>
               <div>
-                <p className="text-2xl font-bold text-white">—</p>
-                <p className="text-xs text-slate-400">Guests Online</p>
+                <p className="text-2xl font-bold text-white">{registered ?? '—'}</p>
+                <p className="text-xs text-slate-400">Registered guest profiles</p>
               </div>
             </div>
           </CardContent>
@@ -115,14 +123,14 @@ export default function ManagerDashboard() {
         ) : incidents.length === 0 ? (
           <EmptyState
             icon={<ShieldCheck className="w-7 h-7 text-emerald-400" />}
-            title="No incidents"
-            description="Your property is safe. Create a drill or report a new incident."
+            title={verified ? 'No incidents listed' : 'Incident data unavailable'}
+            description="Create a drill or report a new incident."
             action={<Button onClick={() => navigate('/manager/incidents/new')} icon={<Plus className="w-4 h-4" />}>New Incident</Button>}
           />
         ) : (
           <div className="space-y-3">
             {incidents.map((inc) => (
-              <Card key={inc.id} interactive onClick={() => navigate(`/manager/incidents/${inc.id}/review`)} className="group">
+              <Card key={inc.id} interactive onClick={() => navigate(`/manager/incidents/${inc.id}/${inc.state === 'draft' ? 'review' : 'live'}`)} className="group">
                 <CardContent>
                   <div className="flex items-start justify-between">
                     <div className="space-y-1.5">

@@ -115,6 +115,7 @@ export async function createUserProfile(
     orgId?: string;
     propertyId?: string;
     roomId?: string;
+    joinCode?: string;
     displayName?: string;  // override for anonymous users
   },
 ) {
@@ -125,6 +126,7 @@ export async function createUserProfile(
     role,
     orgId:       extra?.orgId ?? null,
     propertyId:  extra?.propertyId ?? null,
+    ...(extra?.joinCode ? { joinCode: extra.joinCode } : {}),
     roomId:      extra?.roomId ?? null,
     joinedAt:    serverTimestamp(),
   };

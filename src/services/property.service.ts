@@ -1,5 +1,5 @@
 import {
-  collection, doc, setDoc, getDoc, updateDoc, serverTimestamp, query, where, getDocs,
+  collection, doc, writeBatch, getDoc, updateDoc, serverTimestamp, query, where, getDocs,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS } from '@/lib/constants';
@@ -16,12 +16,15 @@ export interface PropertyData {
 export async function createProperty(data: PropertyData): Promise<{ propertyId: string; joinCode: string }> {
   const ref = doc(collection(db, COLLECTIONS.PROPERTIES));
   const joinCode = generateJoinCode();
-  await setDoc(ref, {
+  const batch = writeBatch(db);
+  batch.set(ref, {
     ...data,
     joinCode,
     isActive: true,
     createdAt: serverTimestamp(),
   });
+  batch.set(doc(db, COLLECTIONS.GUEST_ACCESS, joinCode), { propertyId: ref.id, orgId: data.orgId });
+  await batch.commit();
   return { propertyId: ref.id, joinCode };
 }
 
@@ -35,15 +38,10 @@ export async function updateProperty(propertyId: string, data: Partial<PropertyD
 }
 
 export async function getPropertyByJoinCode(code: string) {
-  const q = query(
-    collection(db, COLLECTIONS.PROPERTIES),
-    where('joinCode', '==', code.toUpperCase()),
-    where('isActive', '==', true),
-  );
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  const d = snap.docs[0];
-  return { id: d.id, ...d.data() };
+  const snap = await getDoc(doc(db, COLLECTIONS.GUEST_ACCESS, code));
+  if (!snap.exists()) return null;
+  const { propertyId, orgId } = snap.data();
+  return { id: propertyId, orgId };
 }
 
 export async function getPropertiesByOrg(orgId: string) {

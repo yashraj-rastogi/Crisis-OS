@@ -1,0 +1,35 @@
+name: Crisis OS checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm --prefix functions ci
+      - run: npm --prefix functions run build
+      - run: npm run lint && node --test tests/*.test.mjs && npm run build
+      - name: Install isolated drill tools
+        run: npm install --prefix "$RUNNER_TEMP/drill" firebase-tools@13.35.1 playwright-core@1.52.0
+      - name: Verify permissions and the mobile browser workflow
+        run: |
+          export PATH="$RUNNER_TEMP/drill/node_modules/.bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/drill/node_modules"
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          firebase emulators:exec --only firestore --project demo-crisis 'node tests/access.emulator.mjs'
+          firebase emulators:exec --only auth,firestore --project demo-crisis 'node tests/drill.cjs'

@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS, GUEST_STATUS_COLORS, GUEST_STATUS_LABELS } from '@/lib/constants';
 import type { GuestResponse } from '@/lib/types';
-import { submitGuestResponse } from '@/services/guestResponse.service';
+import { deliveryLabel, deliveryState, type Delivery } from '@/services/delivery';
+import { submitGuestResponse, queuedResponse } from '@/services/guestResponse.service';
 import { useAuth } from '@/contexts/AuthContext';
-import { ShieldCheck, Clock, ChevronLeft } from 'lucide-react';
+import { ShieldCheck, AlertCircle, Clock, ChevronLeft } from 'lucide-react';
 import { formatTimeAgo } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
@@ -19,40 +20,74 @@ export default function CheckInPage() {
   const [loading, setLoading]     = useState(true);
   const [updating, setUpdating]   = useState(false);
 
+  const [resolved, setResolved] = useState(false);
+  useEffect(() => {
+    setResolved(false);
+    if (!id) return;
+    return onSnapshot(doc(db, 'guestAlerts', id), snap => {
+      setResolved(snap.data()?.state === 'resolved');
+    }, () => setResolved(false));
+  }, [id]);
+
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener('crisis-response-sync', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('crisis-response-sync', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+  const [delivery, setDelivery] = useState<Delivery>('unknown');
+
   useEffect(() => {
     if (!id || !firebaseUser) return;
-    const docId = `${id}_${firebaseUser.uid}`;
-    getDoc(doc(db, COLLECTIONS.GUEST_RESPONSES, docId))
-      .then((snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          setResponse({
-            status:      data.status,
-            respondedAt: data.respondedAt?.toDate?.() ?? new Date(),
-            updatedAt:   data.updatedAt?.toDate?.() ?? new Date(),
-          });
-        }
+    const uid = firebaseUser.uid;
+    const readQueue = () => {
+      const queued = queuedResponse(id, uid);
+      if (queued) {
+        setResponse({ status: queued.status });
+        setDelivery(queued.rejected ? 'rejected' : 'queued');
         setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [id, firebaseUser]);
+      }
+      return queued;
+    };
+    setResponse(null);
+    setDelivery('unknown');
+    readQueue();
+    return onSnapshot(doc(db, COLLECTIONS.GUEST_RESPONSES, id + '_' + uid),
+      { includeMetadataChanges: true },
+      snap => {
+        if (readQueue()) return;
+        const data = snap.data();
+        setDelivery(deliveryState(snap.exists(), snap.metadata.fromCache, snap.metadata.hasPendingWrites, false));
+        setResponse(data ? { status: data.status, acknowledgedBy: data.acknowledgedBy, updatedAt: data.updatedAt?.toDate?.() } : null);
+        setLoading(false);
+      },
+      () => {
+        if (!readQueue()) setDelivery('unknown');
+        setLoading(false);
+      });
+  }, [id, firebaseUser, revision]);
 
   const handleUpdateStatus = async (newStatus: 'safe' | 'need_help' | 'unable_to_move') => {
     if (!id || !firebaseUser) return;
     setUpdating(true);
     try {
-      await submitGuestResponse({
+      const result = await submitGuestResponse({
         incidentId:  id,
         propertyId:  user?.propertyId ?? '',
         guestUid:    firebaseUser.uid,
         guestName:   firebaseUser.displayName ?? user?.displayName ?? 'Guest',
-        roomLabel:   'Unknown',
+        roomLabel:   user?.roomId ?? 'Unknown',
         floorLabel:  'Unknown',
         status:      newStatus,
       });
       setResponse({ status: newStatus, updatedAt: new Date() });
-      toast.success('Status updated!');
+      setDelivery(result);
     } catch {
+      setDelivery('unknown');
       toast.error('Failed to update status.');
     } finally {
       setUpdating(false);
@@ -68,6 +103,7 @@ export default function CheckInPage() {
   }
 
   const status = response?.status ?? 'pending';
+  const Icon = delivery === 'confirmed' ? ShieldCheck : AlertCircle;
   const colorClass = GUEST_STATUS_COLORS[status] ?? 'text-slate-400';
 
   return (
@@ -82,9 +118,9 @@ export default function CheckInPage() {
       {/* Status confirmation */}
       <div className="text-center mb-8">
         <div className={`w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-4 border-2 ${colorClass.includes('green') ? 'bg-green-900/30 border-green-600' : colorClass.includes('amber') ? 'bg-amber-900/30 border-amber-600' : colorClass.includes('red') ? 'bg-red-900/30 border-red-600' : 'bg-slate-800 border-slate-700'}`}>
-          <ShieldCheck className={`w-8 h-8 ${colorClass.split(' ')[0]}`} />
+          <Icon className={`w-8 h-8 ${colorClass.split(' ')[0]}`} />
         </div>
-        <h1 className="text-2xl font-bold text-white mb-1">Status Logged</h1>
+        <h1 className="text-2xl font-bold text-white mb-1" aria-live="polite">{deliveryLabel[delivery]}</h1>
         <span className={`inline-block text-sm font-bold px-3 py-1 rounded-full border ${colorClass}`}>
           {GUEST_STATUS_LABELS[status]}
         </span>
@@ -99,22 +135,20 @@ export default function CheckInPage() {
       {/* Instructions */}
       <div className="glass-card p-5 w-full mb-6 text-center">
         <p className="text-sm text-slate-300">
-          {status === 'safe'
-            ? 'Stay at your current location unless instructed by staff to move.'
-            : status === 'need_help'
-            ? 'Staff have been notified. Stay where you are and remain calm. Help is on the way.'
-            : 'Emergency services have been alerted to your location. Do not try to move. Help is coming.'}
+          {delivery === 'confirmed' && response?.acknowledgedBy
+            ? 'A manager acknowledged your request. This does not confirm that help has been dispatched.'
+            : 'This app does not call emergency services. No manager acknowledgement confirmed.'}
         </p>
       </div>
 
-      {/* Update status options */}
+      {resolved ? <p role="status">Management marked this incident resolved. Check-ins are closed.</p> : <>
       <p className="text-xs text-slate-500 uppercase tracking-wide mb-3">Update your status</p>
       <div className="w-full space-y-2">
         {[
           { status: 'safe' as const,           label: "I'm Safe",      color: 'border-green-700 text-green-400' },
           { status: 'need_help' as const,      label: 'I Need Help',   color: 'border-amber-700 text-amber-400' },
           { status: 'unable_to_move' as const, label: "I Can't Move",  color: 'border-red-700 text-red-400' },
-        ].filter((opt) => opt.status !== status).map((opt) => (
+        ].filter((opt) => delivery !== 'confirmed' || opt.status !== status).map((opt) => (
           <button
             key={opt.status}
             onClick={() => handleUpdateStatus(opt.status)}
@@ -125,6 +159,7 @@ export default function CheckInPage() {
           </button>
         ))}
       </div>
+      </>}
     </div>
   );
 }

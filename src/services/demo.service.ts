@@ -28,6 +28,7 @@ export async function seedDemoProperty(orgId: string) {
     createdAt: new Date(),
   };
   batch.set(propRef, property);
+  batch.set(doc(db, COLLECTIONS.GUEST_ACCESS, joinCode), { propertyId: propRef.id, orgId });
 
   // 2. Create Floors
   const floorsData = [

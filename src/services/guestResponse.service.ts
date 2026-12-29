@@ -7,17 +7,19 @@
 import {
   collection,
   doc,
-  setDoc,
+  runTransaction,
+  writeBatch,
   query,
   where,
   onSnapshot,
   serverTimestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db } from '@/services/firebase';
+import { auth, db } from '@/services/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
 import { COLLECTIONS } from '@/lib/constants';
 import type { GuestResponse, GuestStatus } from '@/lib/types';
-import { addTimelineEvent } from '@/services/timeline.service';
+import type { Delivery } from './delivery';
 
 // ── Submit / Update Guest Response ────────────────────────────
 
@@ -40,29 +42,51 @@ const OFFLINE_QUEUE_KEY = 'crisis_os_offline_responses';
  * Uses guestUid + incidentId as a deterministic doc ID.
  * Supports offline queuing if navigator.onLine is false.
  */
-export async function submitGuestResponse(
-  params: SubmitResponseParams,
-): Promise<void> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-    // Keep only the latest status per guest/incident
-    const existingIdx = queue.findIndex((q: any) => q.incidentId === params.incidentId && q.guestUid === params.guestUid);
-    if (existingIdx >= 0) {
-      queue[existingIdx] = params;
-    } else {
-      queue.push(params);
-    }
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
-    return Promise.resolve();
-  }
+function sameResponse(a: SubmitResponseParams, b: SubmitResponseParams) {
+  return a.guestUid === b.guestUid && a.incidentId === b.incidentId;
+}
 
+type Queued = SubmitResponseParams & { rejected?: boolean };
+
+async function withQueueLock<T>(task: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request(OFFLINE_QUEUE_KEY, task) : await task();
+}
+
+function readQueue(): Queued[] {
+  return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+}
+
+export async function submitGuestResponse(params: SubmitResponseParams): Promise<Delivery> {
+  return withQueueLock(() => submitLocked(params));
+}
+
+async function submitLocked(params: SubmitResponseParams): Promise<Delivery> {
+  if (params.guestUid !== auth.currentUser?.uid) throw Error('Session changed');
+  const queue = readQueue();
+  if (!navigator.onLine || queue.some(item => sameResponse(item, params))) {
+    const next = queue.filter(item => !sameResponse(item, params));
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([...next, params]));
+    if (navigator.onLine) {
+      await replay();
+      const remaining = queuedResponse(params.incidentId, params.guestUid);
+      if (!remaining) return 'confirmed';
+      if (remaining.rejected) return 'rejected';
+    }
+    return 'queued';
+  }
+  await commitResponse(params);
+  return 'confirmed';
+}
+
+async function commitResponse(params: SubmitResponseParams) {
   const { incidentId, guestUid, ...rest } = params;
 
   // Deterministic ID = no duplicates per guest per incident
   const docId = `${incidentId}_${guestUid}`;
   const responseRef = doc(db, COLLECTIONS.GUEST_RESPONSES, docId);
 
-  await setDoc(
+  const batch = writeBatch(db);
+  batch.set(
     responseRef,
     {
       id:          docId,
@@ -71,12 +95,17 @@ export async function submitGuestResponse(
       respondedAt: serverTimestamp(),
       updatedAt:   serverTimestamp(),
       ...rest,
+      acknowledgedBy: null,
+      acknowledgedAt: null,
     },
     { merge: true },
   );
 
   // Timeline event
-  await addTimelineEvent({
+  const event = doc(collection(db, COLLECTIONS.TIMELINE));
+  batch.set(event, {
+    id: event.id,
+    timestamp: serverTimestamp(),
     incidentId,
     type: 'guest_response',
     actorUid: guestUid,
@@ -84,35 +113,53 @@ export async function submitGuestResponse(
     message: `Guest ${rest.guestName} (${rest.roomLabel}) reported: ${rest.status}`,
     metadata: { status: rest.status, roomLabel: rest.roomLabel },
   });
+  await batch.commit();
 }
 
-export async function flushOfflineQueue() {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
-  const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-  if (queue.length === 0) return;
+export function queuedResponse(incidentId: string, guestUid: string) {
+  return readQueue().find(item => item.incidentId === incidentId && item.guestUid === guestUid);
+}
 
-  localStorage.removeItem(OFFLINE_QUEUE_KEY);
-
-  for (const item of queue) {
+let syncing: Promise<void> | undefined;
+async function replay() {
+  for (const item of readQueue()) {
+    if (!navigator.onLine || item.guestUid !== auth.currentUser?.uid) continue;
+    const latest = queuedResponse(item.incidentId, item.guestUid);
+    if (!latest || latest.rejected) continue;
     try {
-      await submitGuestResponse(item);
-    } catch (e) {
-      console.error('Failed to sync offline response:', e);
-      // Simple retry: put back in queue if it fails
-      const currentQueue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-      currentQueue.push(item);
-      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(currentQueue));
+      await commitResponse(latest);
+      // Keep pending records durable until both Firestore writes commit.
+      const next = readQueue().filter(row => JSON.stringify(row) !== JSON.stringify(latest));
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new Event('crisis-response-sync'));
+    } catch (error) {
+      if ((error as { code?: string }).code === 'permission-denied') {
+        const next = readQueue().map(row => JSON.stringify(row) === JSON.stringify(latest)
+          ? { ...row, rejected: true } : row);
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+        window.dispatchEvent(new Event('crisis-response-sync'));
+      } else {
+        console.warn('Guest status still pending');
+      }
     }
   }
 }
 
+export function flushOfflineQueue() {
+  syncing ??= withQueueLock(replay).finally(() => { syncing = undefined; });
+  return syncing;
+}
+
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', flushOfflineQueue);
+  const resume = () => { void flushOfflineQueue().catch(() => console.warn('Queue unavailable')); };
+  window.addEventListener('online', resume);
+  onAuthStateChanged(auth, account => { if (account) resume(); });
 }
 
 // ── Realtime Aggregate Subscription ──────────────────────────
 
 export interface ResponseAggregates {
+  verified: boolean;
   safe: number;
   needHelp: number;
   unableToMove: number;
@@ -129,13 +176,14 @@ export interface ResponseAggregates {
 export function subscribeToResponseAggregates(
   incidentId: string,
   callback: (agg: ResponseAggregates) => void,
+  onError?: (error: Error) => void,
 ): Unsubscribe {
   const q = query(
     collection(db, COLLECTIONS.GUEST_RESPONSES),
     where('incidentId', '==', incidentId),
   );
 
-  return onSnapshot(q, (snap) => {
+  return onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
     const responses: GuestResponse[] = snap.docs.map((d) => {
       const data = d.data();
       return {
@@ -143,6 +191,7 @@ export function subscribeToResponseAggregates(
         incidentId:   data.incidentId,
         propertyId:   data.propertyId,
         guestUid:     data.guestUid,
+        acknowledgedBy: data.acknowledgedBy ?? undefined,
         guestName:    data.guestName,
         roomLabel:    data.roomLabel,
         floorLabel:   data.floorLabel,
@@ -155,14 +204,33 @@ export function subscribeToResponseAggregates(
     });
 
     const agg: ResponseAggregates = {
+      verified: !snap.metadata.fromCache && !snap.metadata.hasPendingWrites,
       safe:         responses.filter((r) => r.status === 'safe').length,
       needHelp:     responses.filter((r) => r.status === 'need_help').length,
       unableToMove: responses.filter((r) => r.status === 'unable_to_move').length,
       pending:      responses.filter((r) => r.status === 'pending').length,
-      total:        responses.length,
+      total:        responses.filter(r => r.status !== 'pending').length,
       responses,
     };
 
     callback(agg);
+  }, onError);
+}
+
+export async function acknowledgeResponse(row: GuestResponse, uid: string) {
+  const ref = doc(db, COLLECTIONS.GUEST_RESPONSES, row.id);
+  await runTransaction(db, async tx => {
+    const current = (await tx.get(ref)).data();
+    if (!current || current.status !== row.status || current.acknowledgedBy
+      || current.updatedAt.toDate().getTime() !== row.updatedAt.getTime()) {
+      throw Error('Check-in changed. Review the latest report.');
+    }
+    const event = doc(collection(db, COLLECTIONS.TIMELINE));
+    tx.set(event, {
+      id: event.id, incidentId: row.incidentId, timestamp: serverTimestamp(),
+      actorUid: uid, actorRole: 'manager', type: 'request_acknowledged',
+      message: 'Manager acknowledged a guest request', metadata: { responseId: row.id },
+    });
+    tx.update(ref, { acknowledgedBy: uid, acknowledgedAt: serverTimestamp() });
   });
 }

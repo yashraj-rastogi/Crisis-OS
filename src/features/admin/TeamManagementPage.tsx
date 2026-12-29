@@ -4,7 +4,7 @@
 // for the active property and assign roles to new users.
 // ============================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 import { Button } from '@/components/ui/Button';
@@ -12,12 +12,12 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
-import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS, ROLE_LABELS } from '@/lib/constants';
 import { setUserRole } from '@/services/auth.service';
 import type { Role, UserProfile } from '@/lib/types';
-import { Users, UserPlus, Trash2, ShieldCheck, Briefcase, User } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck, Briefcase, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const ASSIGNABLE_ROLES: { value: string; label: string }[] = [
@@ -47,12 +47,7 @@ export default function TeamManagementPage() {
   const propertyId = user?.propertyId;
   const orgId = user?.orgId;
 
-  useEffect(() => {
-    if (!propertyId) { setLoadingTeam(false); return; }
-    loadTeam();
-  }, [propertyId]);
-
-  const loadTeam = async () => {
+  const loadTeam = useCallback(async () => {
     if (!propertyId) return;
     setLoadingTeam(true);
     try {
@@ -70,22 +65,20 @@ export default function TeamManagementPage() {
     } finally {
       setLoadingTeam(false);
     }
-  };
+  }, [propertyId]);
+
+  useEffect(() => {
+    if (!propertyId) { setLoadingTeam(false); return; }
+    loadTeam();
+  }, [propertyId, loadTeam]);
 
   const handleAssign = async () => {
     setError('');
     if (!targetUid.trim()) { setError('Please enter the User UID.'); return; }
     if (!orgId || !propertyId) { setError('No active property found. Set up a property first.'); return; }
 
-    // Verify the user exists in Firestore
     setAssigning(true);
     try {
-      const snap = await getDoc(doc(db, COLLECTIONS.USERS, targetUid.trim()));
-      if (!snap.exists()) {
-        setError('No user found with that UID. Make sure they have signed in at least once.');
-        setAssigning(false);
-        return;
-      }
       await setUserRole({
         targetUid: targetUid.trim(),
         role: targetRole,
@@ -166,8 +159,8 @@ export default function TeamManagementPage() {
             <p className="text-xs text-slate-400 font-semibold uppercase tracking-wide mb-1">How to find a User UID</p>
             <ol className="text-xs text-slate-500 space-y-1 list-decimal list-inside">
               <li>Ask the team member to sign up / sign in to Crisis OS</li>
-              <li>Go to Firebase Console → Authentication → Users</li>
-              <li>Find their email and copy the <strong className="text-slate-400">User UID</strong> column</li>
+              <li>Ask them for the user ID on their property assignment screen</li>
+              <li>Verify their identity before granting access</li>
               <li>Paste it above and assign their role</li>
             </ol>
           </div>

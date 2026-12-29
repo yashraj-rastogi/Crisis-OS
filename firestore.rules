@@ -1,114 +1,192 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // ─── Helpers ──────────────────────────────────────────────
-    function isAuth() {
-      return request.auth != null;
+    function signed() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function anon() { return request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    function admin() { return signed() && !anon() && me().role == 'org_admin'; }
+    function prop(p) { return get(/databases/$(database)/documents/properties/$(p)).data; }
+    function nextProp(p) { return getAfter(/databases/$(database)/documents/properties/$(p)).data; }
+    function manages(p) { return admin() && me().orgId != null && prop(p).orgId == me().orgId; }
+    function inc(id) { return get(/databases/$(database)/documents/incidents/$(id)).data; }
+    function member(p) {
+      return signed() && p is string && me().propertyId == p
+        && prop(p).orgId == me().orgId && prop(p).isActive
+        && (anon() ? me().role == 'guest' && me().joinCode == prop(p).joinCode : me().role != 'guest');
     }
-
-    function isOwn(uid) {
-      return request.auth.uid == uid;
+    function team(p) { return member(p) && me().role in ['staff','manager','org_admin']; }
+    function manager(p) { return member(p) && me().role in ['manager','org_admin']; }
+    function responder(id) {
+      return member(inc(id).propertyId) && me().role == 'responder'
+        && inc(id).state == 'active'
+        && get(/databases/$(database)/documents/handoffs/$(id)).data.generatedAt
+          + duration.value(60, 'm') > request.time;
     }
-
-    function getRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    function visible(i) {
+      return member(i.propertyId) && (me().role in ['staff','manager','org_admin']
+        || (me().role == 'guest' && i.state == 'active'));
     }
-
-    function getOrgId() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgId;
-    }
-
-    function isOrgAdmin() {
-      return isAuth() && getRole() == 'org_admin';
-    }
-
-    function isManager() {
-      return isAuth() && getRole() == 'manager';
-    }
-
-    function isStaffOrAbove() {
-      return isAuth() && (getRole() == 'manager' || getRole() == 'staff' || getRole() == 'org_admin');
-    }
-
-    // ─── Users ────────────────────────────────────────────────
     match /users/{uid} {
-      // Anyone authenticated can read their own profile
-      allow read: if isAuth() && isOwn(uid);
-      // org_admin can read any profile
-      allow read: if isOrgAdmin();
-      // Anyone authenticated can create ONLY their own profile (sign-up / first login)
-      allow create: if isAuth() && isOwn(uid);
-      // Own profile: can update non-role fields
-      allow update: if isAuth() && isOwn(uid);
-      // org_admin can update any user (role assignment)
-      allow update: if isOrgAdmin();
+      function own() { return signed() && request.auth.uid == uid; }
+      function join(d) {
+        return anon() && d.role == 'guest' && d.email == ''
+          && d.displayName is string && d.displayName.size() > 0 && d.displayName.size() <= 80
+          && (d.roomId == null || (d.roomId is string && d.roomId.size() <= 32))
+          && d.joinCode.matches('[A-Z0-9]{6}') && prop(d.propertyId).isActive
+          && prop(d.propertyId).orgId == d.orgId && prop(d.propertyId).joinCode == d.joinCode
+          && get(/databases/$(database)/documents/guestAccess/$(d.joinCode)).data.propertyId == d.propertyId;
+      }
+      function assign(d) {
+        return admin() && !own() && manages(d.propertyId) && d.orgId == me().orgId
+          && d.role in ['staff','manager','responder'] && resource.data.role != 'org_admin'
+          && (resource.data.orgId == me().orgId || resource.data.orgId == null)
+          && resource.data.email != '' && !('joinCode' in resource.data)
+          && d.diff(resource.data).affectedKeys().hasOnly(['role','propertyId','orgId']);
+      }
+      function setup(d) {
+        let fields = d.diff(resource.data).affectedKeys();
+        return admin() && ((fields.hasOnly(['propertyId']) && manages(d.propertyId))
+          || (fields.hasOnly(['orgId']) && me().orgId == null
+            && get(/databases/$(database)/documents/organizations/$(d.orgId)).data.createdBy == uid));
+      }
+      allow read: if own() || manages(resource.data.propertyId)
+        || (resource.data.role == 'guest' && manager(resource.data.propertyId));
+      allow create: if own() && request.resource.data.uid == uid && (join(request.resource.data)
+        || (!anon() && request.resource.data.role == 'guest'
+          && request.resource.data.orgId == null && request.resource.data.propertyId == null
+          && request.resource.data.email == request.auth.token.email));
+      allow update: if signed() && request.resource.data.uid == uid
+        && ((own() && ((resource.data.role == 'guest' && join(request.resource.data))
+          || setup(request.resource.data))) || assign(request.resource.data));
     }
-
-    // ─── Organizations ────────────────────────────────────────
-    match /organizations/{orgId} {
-      allow read: if isAuth();
-      allow create: if isAuth();
-      allow update, delete: if isOrgAdmin();
+    match /organizations/{org} {
+      allow create: if admin() && me().orgId == null && request.resource.data.createdBy == request.auth.uid;
+      allow read: if admin() && (resource.data.createdBy == request.auth.uid || me().orgId == org);
+      allow update: if admin() && me().orgId == org && request.resource.data.createdBy == resource.data.createdBy;
     }
-
-    // ─── Properties ───────────────────────────────────────────
-    // Allow read without role check so join code lookup works for guest join
-    match /properties/{propertyId} {
-      allow read: if isAuth();
-      allow create, update, delete: if isOrgAdmin();
+    match /properties/{p} {
+      allow read: if admin() && me().orgId != null && resource.data.orgId == me().orgId;
+      allow create: if admin() && me().orgId != null && request.resource.data.orgId == me().orgId;
+      allow update: if manages(p) && request.resource.data.orgId == resource.data.orgId;
     }
-
-    // ─── Floors & Rooms ───────────────────────────────────────
-    match /floors/{floorId} {
-      allow read: if isAuth();
-      allow write: if isOrgAdmin();
+    match /guestAccess/{code} {
+      allow get: if signed() && anon() && code.matches('[A-Z0-9]{6}');
+      allow create: if admin() && request.resource.data.keys().hasOnly(['orgId','propertyId'])
+        && request.resource.data.orgId == me().orgId
+        && nextProp(request.resource.data.propertyId).orgId == me().orgId
+        && nextProp(request.resource.data.propertyId).joinCode == code;
+      allow delete: if manages(resource.data.propertyId);
     }
-
-    match /rooms/{roomId} {
-      allow read: if isAuth();
-      allow write: if isOrgAdmin();
+    match /{layout}/{id} {
+      function spatial() { return layout in ['floors','rooms']; }
+      allow read: if spatial() && member(resource.data.propertyId);
+      allow create: if spatial() && admin() && me().orgId != null
+        && nextProp(request.resource.data.propertyId).orgId == me().orgId;
+      allow update: if spatial() && manages(resource.data.propertyId) && request.resource.data.propertyId == resource.data.propertyId;
+      allow delete: if spatial() && manages(resource.data.propertyId);
     }
-
-    // ─── Incidents ────────────────────────────────────────────
-    match /incidents/{incidentId} {
-      allow read: if isAuth();
-      allow create: if isStaffOrAbove();
-      allow update: if isManager() || isOrgAdmin();
+    match /incidents/{id} {
+      allow read: if team(resource.data.propertyId);
+      allow create: if team(request.resource.data.propertyId) && request.resource.data.state == 'draft'
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdByRole == me().role;
+      function transition(d) {
+        let key = id + '_' + d.state;
+        let alert = getAfter(/databases/$(database)/documents/guestAlerts/$(id)).data;
+        let event = getAfter(/databases/$(database)/documents/timeline/$(key)).data;
+        let sent = getAfter(/databases/$(database)/documents/timeline/$(key + '_broadcast')).data;
+        return manager(resource.data.propertyId)
+          && ((resource.data.state == 'draft' && d.state == 'active' && event.type == 'manager_approved')
+            || (resource.data.state == 'active' && d.state == 'resolved' && event.type == 'incident_resolved'
+              && d.resolvedAt == request.time))
+          && d.diff(resource.data).affectedKeys().hasOnly(['state','broadcastScope','broadcastSentAt','resolvedAt'])
+          && d.broadcastSentAt == request.time && d.broadcastScope == 'all'
+          && alert.state == d.state && alert.sentAt == request.time && alert.incidentId == id
+          && alert == getAfter(/databases/$(database)/documents/broadcasts/$(key)).data
+          && event.timestamp == request.time && event.incidentId == id
+          && sent.timestamp == request.time && sent.type == 'broadcast_sent' && sent.incidentId == id;
+      }
+      allow update: if team(resource.data.propertyId)
+        && ((resource.data.state == 'draft' && (manager(resource.data.propertyId) || resource.data.createdBy == request.auth.uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiOutput','aiGeneratedAt']))
+          || transition(request.resource.data));
     }
-
-    // ─── Timeline (immutable audit log) ───────────────────────
-    match /timeline/{eventId} {
-      allow read: if isAuth();
-      allow create: if isAuth();
-      allow update, delete: if false;
+    function publishing(d) {
+      return manager(d.propertyId) && inc(d.incidentId).propertyId == d.propertyId
+        && d.sentBy == request.auth.uid && d.scope == 'all' && d.sentAt == request.time
+        && d.messageEn is string && d.messageEn.size() > 0
+        && d.state != inc(d.incidentId).state
+        && getAfter(/databases/$(database)/documents/incidents/$(d.incidentId)).data.state == d.state;
     }
-
-    // ─── Guest Responses ──────────────────────────────────────
-    match /guest_responses/{responseId} {
-      allow read: if isAuth();
-      allow create: if isAuth() && request.resource.data.guestUid == request.auth.uid;
-      allow update: if isAuth() && resource.data.guestUid == request.auth.uid;
+    match /guestAlerts/{id} {
+      allow get: if member(resource.data.propertyId);
+      allow list: if member(resource.data.propertyId) && resource.data.state == 'active';
+      allow create, update: if request.resource.data.incidentId == id && publishing(request.resource.data);
     }
-
-    // ─── Broadcasts ───────────────────────────────────────────
-    match /broadcasts/{broadcastId} {
-      allow read: if isAuth();
-      allow write: if isManager() || isOrgAdmin();
+    match /broadcasts/{id} {
+      allow read: if team(inc(resource.data.incidentId).propertyId);
+      allow create: if id == request.resource.data.incidentId + '_' + request.resource.data.state
+        && publishing(request.resource.data);
     }
-
-    // ─── Checklists ───────────────────────────────────────────
-    match /checklists/{itemId} {
-      allow read: if isAuth();
-      allow create: if isManager() || isOrgAdmin();
-      allow update: if isStaffOrAbove();
+    match /guestResponses/{id} {
+      function response(d) {
+        return anon() && member(d.propertyId)
+          && d.get('acknowledgedBy', null) == null && d.get('acknowledgedAt', null) == null
+          && d.guestUid == request.auth.uid && id == d.incidentId + '_' + request.auth.uid && d.id == id
+          && d.guestName == me().displayName && d.roomLabel == (me().roomId == null ? 'Unknown' : me().roomId)
+          && d.status in ['safe','need_help','unable_to_move'] && d.updatedAt == request.time
+          && inc(d.incidentId).propertyId == d.propertyId && inc(d.incidentId).state == 'active';
+      }
+      allow get: if signed() && id.matches('^[A-Za-z0-9_-]+_' + request.auth.uid + '$')
+        && (resource == null || (resource.data.guestUid == request.auth.uid && member(resource.data.propertyId)));
+      allow read: if team(inc(resource.data.incidentId).propertyId) || responder(resource.data.incidentId);
+      allow create: if signed() && response(request.resource.data);
+      function acknowledge(d) {
+        return manager(resource.data.propertyId) && resource.data.status in ['need_help','unable_to_move']
+          && resource.data.get('acknowledgedBy', null) == null
+          && inc(resource.data.incidentId).state == 'active'
+          && inc(resource.data.incidentId).propertyId == resource.data.propertyId
+          && d.diff(resource.data).affectedKeys().hasOnly(['acknowledgedBy','acknowledgedAt'])
+          && d.acknowledgedBy == request.auth.uid && d.acknowledgedAt == request.time;
+      }
+      allow update: if signed() && ((resource.data.guestUid == request.auth.uid && response(request.resource.data))
+        || acknowledge(request.resource.data));
     }
-
-    // ─── Handoffs ─────────────────────────────────────────────
-    match /handoffs/{handoffId} {
-      allow read: if isAuth();
-      allow write: if isManager() || isOrgAdmin();
+    match /timeline/{id} {
+      function guestEvent(d) {
+        let key = d.incidentId + '_' + request.auth.uid;
+        let r = getAfter(/databases/$(database)/documents/guestResponses/$(key)).data;
+        return me().role == 'guest' && d.type == 'guest_response' && r.updatedAt == request.time
+          && d.metadata.status == r.status && d.metadata.roomLabel == r.roomLabel
+          && d.message == 'Guest ' + r.guestName + ' (' + r.roomLabel + ') reported: ' + r.status;
+      }
+      function validAcknowledgement(d) {
+        let response = getAfter(/databases/$(database)/documents/guestResponses/$(d.metadata.responseId)).data;
+        return response.incidentId == d.incidentId && response.acknowledgedAt == request.time
+          && response.acknowledgedBy == request.auth.uid;
+      }
+      allow read: if team(inc(resource.data.incidentId).propertyId);
+      allow create: if signed() && (request.resource.data.type != 'request_acknowledged' || validAcknowledgement(request.resource.data)) && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == me().role && request.resource.data.timestamp == request.time
+        && (team(inc(request.resource.data.incidentId).propertyId) || guestEvent(request.resource.data))
+        && (!(request.resource.data.type in ['broadcast_sent','manager_approved','incident_resolved'])
+          || (manager(inc(request.resource.data.incidentId).propertyId)
+            && getAfter(/databases/$(database)/documents/incidents/$(request.resource.data.incidentId)).data.broadcastSentAt == request.time));
+    }
+    match /{kind}/{id} {
+      function info() { return kind == 'hazardPins'; }
+      allow read: if info() && (visible(inc(resource.data.incidentId)) || (kind == 'hazardPins' && responder(resource.data.incidentId)));
+      allow create: if info() && manager(inc(request.resource.data.incidentId).propertyId);
+      allow delete: if kind == 'hazardPins' && manager(inc(resource.data.incidentId).propertyId);
+    }
+    match /checklists/{id} {
+      allow read: if team(inc(resource.data.incidentId).propertyId);
+      allow create: if manager(inc(request.resource.data.incidentId).propertyId);
+      allow update: if team(inc(resource.data.incidentId).propertyId) && request.resource.data.incidentId == resource.data.incidentId;
+    }
+    match /handoffs/{id} {
+      allow get: if manager(inc(id).propertyId) || responder(id);
+      allow create, update: if manager(inc(id).propertyId) && request.resource.data.incidentId == id
+        && request.resource.data.propertyId == inc(id).propertyId && request.resource.data.generatedAt == request.time;
     }
   }
 }

@@ -94,9 +94,9 @@ export default function ReviewIncidentPage() {
     <div className="page-container py-6 max-w-2xl mx-auto space-y-5">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-white">AI Draft Review</h1>
+        <h1 className="text-2xl font-bold text-white">Review draft</h1>
         <p className="text-sm text-slate-400 mt-1">
-          Review the AI-structured response plan before broadcasting
+          Review the proposed response plan before broadcasting
         </p>
       </div>
 
@@ -120,7 +120,7 @@ export default function ReviewIncidentPage() {
             <Bot className="w-6 h-6 text-primary-400 animate-pulse" />
           </div>
           <div>
-            <p className="text-white font-semibold">Gemini is analyzing the incident…</p>
+            <p className="text-white font-semibold">Preparing a draft for review…</p>
             <p className="text-xs text-slate-400 mt-1">Generating situation summary, severity assessment, and recommended actions</p>
           </div>
           <Loader2 className="w-5 h-5 text-primary-400 animate-spin" />
@@ -220,7 +220,7 @@ export default function ReviewIncidentPage() {
       {/* Timeout fallback */}
       {!aiLoading && !aiOutput && (
         <AlertBanner type="warning">
-          AI analysis is taking longer than expected. You can proceed with a manual broadcast message.
+          The draft is taking longer than expected. You can proceed with a manual broadcast message.
         </AlertBanner>
       )}
 

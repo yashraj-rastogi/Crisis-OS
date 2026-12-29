@@ -6,9 +6,8 @@
 
 import {
   collection,
-  addDoc,
+  runTransaction,
   doc,
-  updateDoc,
   serverTimestamp,
   query,
   where,
@@ -17,7 +16,7 @@ import {
 import { db } from '@/services/firebase';
 import { COLLECTIONS } from '@/lib/constants';
 import type { BroadcastMessage, BroadcastScope, Role } from '@/lib/types';
-import { addTimelineEvent } from '@/services/timeline.service';
+
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -35,57 +34,44 @@ export interface CreateBroadcastParams {
 
 // ── Create Broadcast ─────────────────────────────────────────
 
-/**
- * Creates a broadcast document and transitions incident to 'active'.
- * Emits a timeline event.
- */
-export async function createBroadcast(
-  params: CreateBroadcastParams,
-): Promise<string> {
-  const {
-    incidentId,
-    propertyId,
-    scope,
-    messageEn,
-    messageHi,
-    targetFloorId,
-    targetZone,
-    sentBy,
-    sentByRole,
-  } = params;
+export async function createBroadcast(params: CreateBroadcastParams) {
+  return publishTransition(params, 'active');
+}
 
-  // 1. Write broadcast doc
-  const broadcastRef = await addDoc(collection(db, COLLECTIONS.BROADCASTS), {
-    incidentId,
-    propertyId,
-    scope,
-    messageEn,
-    messageHi:     messageHi ?? null,
-    targetFloorId: targetFloorId ?? null,
-    targetZone:    targetZone ?? null,
-    sentBy,
-    sentAt:        serverTimestamp(),
+export async function publishTransition(params: CreateBroadcastParams, state: 'active' | 'resolved') {
+  const { incidentId, propertyId, scope, sentBy, sentByRole } = params;
+  if (scope !== 'all' || !params.messageEn.trim()) throw Error('A property-wide message is required.');
+  const previous = state === 'active' ? 'draft' : 'active';
+  const key = incidentId + '_' + state;
+  const ref = doc(db, COLLECTIONS.INCIDENTS, incidentId);
+  return runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    const current = snap.data();
+    if (!current || current.propertyId !== propertyId || current.state !== previous) {
+      throw Error('Incident state changed. Refresh before continuing.');
+    }
+    const message = {
+      incidentId, propertyId, scope, sentBy, state, type: current.type ?? 'other',
+      floorId: current.location?.floorId ?? null, sentAt: serverTimestamp(),
+      messageEn: params.messageEn.trim(), messageHi: params.messageHi?.trim() || null,
+    };
+    tx.update(ref, {
+      state, broadcastSentAt: serverTimestamp(), broadcastScope: scope,
+      ...(state === 'resolved' ? { resolvedAt: serverTimestamp() } : {}),
+    });
+    tx.set(doc(db, COLLECTIONS.BROADCASTS, key), message);
+    tx.set(doc(db, 'guestAlerts', incidentId), message);
+    const actor = { incidentId, actorUid: sentBy, actorRole: sentByRole, timestamp: serverTimestamp() };
+    tx.set(doc(db, COLLECTIONS.TIMELINE, key), {
+      ...actor, id: key, type: state === 'active' ? 'manager_approved' : 'incident_resolved',
+      message: 'Incident moved to ' + state,
+    });
+    tx.set(doc(db, COLLECTIONS.TIMELINE, key + '_broadcast'), {
+      ...actor, id: key + '_broadcast', type: 'broadcast_sent',
+      message: 'Property alert published', metadata: { broadcastId: key, scope },
+    });
+    return key;
   });
-
-  // 2. Transition incident → active + record broadcast metadata
-  const incidentRef = doc(db, COLLECTIONS.INCIDENTS, incidentId);
-  await updateDoc(incidentRef, {
-    state:           'active',
-    broadcastSentAt: serverTimestamp(),
-    broadcastScope:  scope,
-  });
-
-  // 3. Timeline event
-  await addTimelineEvent({
-    incidentId,
-    type: 'broadcast_sent',
-    actorUid: sentBy,
-    actorRole: sentByRole,
-    message: `Broadcast sent to scope: ${scope}`,
-    metadata: { broadcastId: broadcastRef.id, scope },
-  });
-
-  return broadcastRef.id;
 }
 
 // ── Read Broadcasts ───────────────────────────────────────────

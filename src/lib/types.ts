@@ -169,6 +169,7 @@ export interface GuestResponse {
   zone?: string;
   status: GuestStatus;
   note?: string;
+  acknowledgedBy?: string;
   respondedAt: Date;
   updatedAt: Date;
 }
@@ -213,6 +214,7 @@ export type TimelineEventType =
   | 'ai_generated'
   | 'manager_approved'
   | 'broadcast_sent'
+  | 'request_acknowledged'
   | 'guest_response'
   | 'staff_update'
   | 'responder_viewed'
@@ -243,7 +245,8 @@ export interface HandoffSummary {
   affectedZones: string[];
   unresolvedCritical: GuestResponse[]; // need_help + unable_to_move
   timeline: TimelineEvent[];
-  totalGuests: number;
+  totalGuests: number; // Received check-ins (legacy field name)
+  registeredGuests?: number;
   safeCount: number;
   helpCount: number;
   unableCount: number;
@@ -281,6 +284,7 @@ export interface AuthUser {
   role: Role;
   orgId?: string;
   propertyId?: string;
+  roomId?: string;
 }
 
 // ============================================================

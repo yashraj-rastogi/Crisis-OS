@@ -1,12 +1,13 @@
+import { summarizeRoster } from './roster';
 import {
-  collection, doc, setDoc, getDoc, updateDoc, getDocs,
+  collection, doc, setDoc, getDoc, getDocsFromServer, getDocFromServer, updateDoc, getDocs,
   query, where, orderBy, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS } from '@/lib/constants';
 import type { IncidentType, IncidentState, AIStructuredOutput, Role, HandoffSummary, GuestResponse, TimelineEvent } from '@/lib/types';
 import { addTimelineEvent } from '@/services/timeline.service';
-import { createBroadcast } from '@/services/broadcast.service';
+import { publishTransition } from '@/services/broadcast.service';
 
 // ---- Types -------------------------------------------------
 
@@ -120,62 +121,18 @@ export async function listActiveIncidentsByProperty(propertyId: string) {
   return snap.docs.map((s) => ({ id: s.id, ...s.data() }));
 }
 
-/**
- * State transitions: draft→active, active→resolved
- * Enforces one-way transitions. Only managers should call this.
- */
-export async function updateIncidentState(
-  incidentId: string,
-  newState: IncidentState,
-  userId: string,
-  userRole: Role,
-) {
-  const inc = await getIncident(incidentId);
-  if (!inc) throw new Error('Incident not found.');
-
-  // Enforce transitions
-  const valid: Record<IncidentState, IncidentState[]> = {
-    draft:    ['active'],
-    active:   ['resolved'],
-    resolved: [],
-  };
-  if (!valid[inc.state].includes(newState)) {
-    throw new Error(`Cannot transition from ${inc.state} to ${newState}.`);
-  }
-
-  const update: Record<string, unknown> = { state: newState };
-  if (newState === 'resolved') update.resolvedAt = serverTimestamp();
-
-  await updateDoc(doc(db, COLLECTIONS.INCIDENTS, incidentId), update);
-
-  // Timeline event
-  await addTimelineEvent({
-    incidentId,
-    type: newState === 'resolved' ? 'incident_resolved' : 'manager_approved',
-    actorUid: userId,
-    actorRole: userRole,
-    message: `Incident moved to ${newState}`,
-  });
-}
-
 export async function resolveIncident(
   incidentId: string,
   propertyId: string,
   userId: string,
   userRole: Role,
 ) {
-  await updateIncidentState(incidentId, 'resolved', userId, userRole);
-  
-  // Send "All Clear" broadcast
-  await createBroadcast({
-    incidentId,
-    propertyId,
-    scope: 'all',
-    messageEn: 'The incident has been resolved. The area is now safe. Thank you for your cooperation.',
-    messageHi: 'घटना का समाधान हो गया है। क्षेत्र अब सुरक्षित है। आपके सहयोग के लिए धन्यवाद।',
-    sentBy: userId,
-    sentByRole: userRole,
-  });
+  await publishTransition({
+    incidentId, propertyId, scope: 'all',
+    messageEn: 'Management marked this incident resolved.',
+    messageHi: 'प्रबंधन ने इस घटना को समाप्त घोषित किया है।',
+    sentBy: userId, sentByRole: userRole,
+  }, 'resolved');
 }
 
 export async function updateIncidentAIOutput(
@@ -196,14 +153,14 @@ export async function generateHandoffSummary(
     collection(db, COLLECTIONS.GUEST_RESPONSES),
     where('incidentId', '==', incidentId)
   );
-  const snapResponses = await getDocs(qResponses);
+  const [snapResponses, roster] = await Promise.all([
+    getDocsFromServer(qResponses),
+    getDocsFromServer(query(collection(db, COLLECTIONS.USERS),
+      where('propertyId', '==', inc.propertyId), where('role', '==', 'guest'))),
+  ]);
   const responses = snapResponses.docs.map(d => d.data() as GuestResponse);
 
-  const safeCount = responses.filter(r => r.status === 'safe').length;
-  const helpCount = responses.filter(r => r.status === 'need_help').length;
-  const unableCount = responses.filter(r => r.status === 'unable_to_move').length;
-  const pendingCount = responses.filter(r => r.status === 'pending').length;
-  
+  const counts = summarizeRoster(roster.docs.map(d => d.id), responses);
   const unresolvedCritical = responses.filter(r => r.status === 'need_help' || r.status === 'unable_to_move');
   
   const affectedZonesSet = new Set<string>();
@@ -214,7 +171,7 @@ export async function generateHandoffSummary(
     collection(db, COLLECTIONS.TIMELINE),
     where('incidentId', '==', incidentId),
   );
-  const snapTimeline = await getDocs(qTimeline);
+  const snapTimeline = await getDocsFromServer(qTimeline);
   const timeline = snapTimeline.docs.map(d => {
     const data = d.data();
     return {
@@ -236,11 +193,12 @@ export async function generateHandoffSummary(
     affectedZones,
     unresolvedCritical,
     timeline,
-    totalGuests: responses.length,
-    safeCount,
-    helpCount,
-    unableCount,
-    pendingCount,
+    totalGuests: counts.total,
+    registeredGuests: counts.registered,
+    safeCount: counts.safe,
+    helpCount: counts.needHelp,
+    unableCount: counts.unableToMove,
+    pendingCount: counts.pending,
     generatedAt: new Date(),
     generatedBy: managerUid,
     responderLink,
@@ -285,7 +243,7 @@ function toDate(v: any): Date {
 }
 
 export async function getHandoffSummary(incidentId: string): Promise<HandoffSummary | null> {
-  const snap = await getDoc(doc(db, COLLECTIONS.HANDOFFS, incidentId));
+  const snap = await getDocFromServer(doc(db, COLLECTIONS.HANDOFFS, incidentId));
   if (!snap.exists()) return null;
   const data = snap.data();
   return {

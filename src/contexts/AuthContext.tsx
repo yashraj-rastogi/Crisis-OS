@@ -1,6 +1,6 @@
 // ============================================================
 // Crisis OS — Auth Context + Provider
-// Handles Firebase auth state, custom role claims, and
+// Handles Firebase auth state, Firestore profiles, and
 // exposes the current user to all components.
 // ============================================================
 
@@ -9,6 +9,8 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
+  useCallback,
   type ReactNode,
 } from 'react';
 import {
@@ -19,9 +21,10 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from '@/services/firebase';
 import type { AuthUser, Role } from '@/lib/types';
+import { ensureUserProfile } from '@/services/auth.service';
 import { COLLECTIONS } from '@/lib/constants';
 
 // ---- Context Shape -----------------------------------------
@@ -31,7 +34,7 @@ interface AuthContextValue {
   loading: boolean;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
-  signInAsGuest: () => Promise<void>;
+  signInAsGuest: () => Promise<User>;
   logout: () => Promise<void>;
   /** Re-read the user profile from Firestore and update in-memory state. */
   refreshUser: () => Promise<void>;
@@ -45,65 +48,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      try {
-        if (fbUser) {
-          setFirebaseUser(fbUser);
-
-          // Anonymous users don't have a role profile
-          if (fbUser.isAnonymous) {
-            setUser(null);
-            setLoading(false);
-            return;
-          }
-
-          const profileRef = doc(db, COLLECTIONS.USERS, fbUser.uid);
-
-          // Try to load profile — if Firestore is unavailable, fall back gracefully
-          let data: Record<string, unknown> | null = null;
-          try {
-            let profileDoc = await getDoc(profileRef);
-
-            if (!profileDoc.exists()) {
-              // Auto-create profile for first-time users
-              await setDoc(profileRef, {
-                uid:         fbUser.uid,
-                email:       fbUser.email ?? '',
-                displayName: fbUser.displayName ?? '',
-                role:        'org_admin', // Temporarily default to org_admin for testing
-                orgId:       null,
-                propertyId:  null,
-                joinedAt:    serverTimestamp(),
-              });
-              profileDoc = await getDoc(profileRef);
-            }
-
-            data = profileDoc.data() as Record<string, unknown>;
-          } catch (firestoreErr) {
-            console.warn('[AuthContext] Firestore unavailable, using auth-only fallback:', firestoreErr);
-          }
-
-          setUser({
-            uid:         fbUser.uid,
-            email:       fbUser.email ?? '',
-            displayName: fbUser.displayName ?? (data?.displayName as string) ?? 'User',
-            role:        (data?.role as Role) ?? 'guest',
-            orgId:       (data?.orgId as string) ?? undefined,
-            propertyId:  (data?.propertyId as string) ?? undefined,
-          });
-        } else {
-          setFirebaseUser(null);
-          setUser(null);
-        }
-      } catch (err) {
-        console.error('[AuthContext] onAuthStateChanged error:', err);
-      } finally {
-        setLoading(false);
-      }
-    });
-    return unsub;
+  // A slow initial read must never replace a newer join or sign-out.
+  const revision = useRef<symbol | null>(null);
+  const refreshUser = useCallback(async () => {
+    const current = Symbol();
+    revision.current = current;
+    const account = auth.currentUser;
+    try {
+      if (!account) { setUser(null); return; }
+      if (!account.isAnonymous) await ensureUserProfile(account);
+      const snap = await getDoc(doc(db, COLLECTIONS.USERS, account.uid));
+      if (current !== revision.current || account !== auth.currentUser) return;
+      const data = snap.data();
+      setUser(data ? {
+        uid: account.uid,
+        email: account.email ?? '',
+        displayName: account.displayName ?? data.displayName ?? 'User',
+        role: data.role as Role,
+        orgId: data.orgId ?? undefined,
+        propertyId: data.propertyId ?? undefined,
+        roomId: data.roomId ?? undefined,
+      } : null);
+    } finally {
+      if (current === revision.current) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (account) => {
+      setFirebaseUser(account);
+      setUser(null);
+      setLoading(true);
+      void refreshUser().catch(err => console.warn('Profile unavailable', err));
+    });
+    return () => { revision.current = null; unsubscribe(); };
+  }, [refreshUser]);
 
   const signInWithEmail = async (email: string, password: string) => {
     await signInWithEmailAndPassword(auth, email, password);
@@ -115,40 +94,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signInAsGuest = async () => {
-    await signInAnonymously(auth);
+    await auth.authStateReady();
+    if (auth.currentUser && !auth.currentUser.isAnonymous) {
+      throw new Error('Sign out of your account before joining as a guest.');
+    }
+    return auth.currentUser ?? (await signInAnonymously(auth)).user;
   };
 
   const logout = async () => {
     await signOut(auth);
     setUser(null);
     setFirebaseUser(null);
-  };
-
-  /**
-   * Re-reads the current user's Firestore profile and refreshes the in-memory
-   * user state. Call this after any service that updates the user's profile
-   * (e.g. updateUserProfile, createUserProfile) so that downstream components
-   * like LayoutSetupPage immediately see the new propertyId / orgId / role.
-   */
-  const refreshUser = async () => {
-    const fbUser = auth.currentUser;
-    if (!fbUser || fbUser.isAnonymous) return;
-    try {
-      const profileRef = doc(db, COLLECTIONS.USERS, fbUser.uid);
-      const profileDoc = await getDoc(profileRef);
-      if (!profileDoc.exists()) return;
-      const data = profileDoc.data() as Record<string, unknown>;
-      setUser({
-        uid:         fbUser.uid,
-        email:       fbUser.email ?? '',
-        displayName: fbUser.displayName ?? (data.displayName as string) ?? 'User',
-        role:        (data.role as Role) ?? 'guest',
-        orgId:       (data.orgId as string) ?? undefined,
-        propertyId:  (data.propertyId as string) ?? undefined,
-      });
-    } catch (err) {
-      console.warn('[AuthContext] refreshUser error:', err);
-    }
   };
 
   return (

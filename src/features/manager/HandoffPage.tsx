@@ -36,7 +36,7 @@ export default function HandoffPage() {
       const s = await getHandoffSummary(id);
       setSummary(s);
       toast.success('Handoff summary generated successfully');
-    } catch (e) {
+    } catch {
       toast.error('Failed to generate summary');
     } finally {
       setGenerating(false);
@@ -68,7 +68,7 @@ export default function HandoffPage() {
           Responder Handoff
         </h1>
         <p className="text-slate-400 text-sm mt-1">
-          Generate and share a secure, real-time read-only view for external responders (fire, medical, police).
+          Share a read-only view with responders assigned to this property. Sign-in is required.
         </p>
       </header>
 
@@ -109,11 +109,14 @@ export default function HandoffPage() {
               </Button>
             </div>
             <p className="text-xs text-slate-500 mt-2">
-              This link provides read-only access to the incident details and live aggregate counts.
+              Responder access ends after 60 minutes or when the incident closes. Regenerate the handoff to renew access at the same URL.
             </p>
           </div>
 
           <div className="glass-card p-6">
+            {summary.registeredGuests != null && <p className="text-sm text-slate-300">
+              {summary.registeredGuests} registered · {summary.pendingCount} awaiting check-in at generation
+            </p>}
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wide">Snapshot Overview</h3>
               <button 
@@ -127,7 +130,7 @@ export default function HandoffPage() {
             
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800">
-                 <div className="text-xs text-slate-500 mb-1">Total Guests</div>
+                 <div className="text-xs text-slate-500 mb-1">Responses</div>
                  <div className="text-xl font-bold text-slate-200">{summary.totalGuests}</div>
                </div>
                <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800">

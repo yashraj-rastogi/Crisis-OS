@@ -68,7 +68,7 @@ export default function CreateIncidentPage() {
         createdByRole: user.role,
       });
 
-      toast.success('Incident created — generating AI analysis…');
+      toast.success('Incident created — preparing a draft…');
 
       // Trigger AI structuring in background (non-blocking for navigation)
       structureIncident({
@@ -95,7 +95,7 @@ export default function CreateIncidentPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-white">Report Incident</h1>
         <p className="text-sm text-slate-400 mt-1">
-          AI will structure this into an actionable response plan
+          Review the draft and verify its instructions before publishing
         </p>
       </div>
 

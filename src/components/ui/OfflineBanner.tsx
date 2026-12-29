@@ -26,7 +26,7 @@ export function OfflineBanner() {
       </div>
       <div>
         <p className="text-sm font-semibold text-slate-200">You are offline</p>
-        <p className="text-xs text-slate-400">Responses will be saved and synced later.</p>
+        <p className="text-xs text-slate-400">Live updates unavailable. Check delivery after reconnecting.</p>
       </div>
     </div>
   );

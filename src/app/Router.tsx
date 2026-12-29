@@ -80,6 +80,7 @@ export function AppRouter() {
                 <Route path="/admin/setup/property"     element={<PropertySetupPage />} />
                 <Route path="/admin/setup/layout"       element={<LayoutSetupPage />} />
                 <Route path="/admin/setup/guest-access" element={<GuestAccessPage />} />
+                <Route path="/admin/team" element={<TeamManagementPage />} />
                 <Route path="/admin/drill"              element={<DrillConsolePage />} />
               </Route>
             </Route>

@@ -2,7 +2,7 @@
 // Crisis OS — Shared Constants
 // ============================================================
 
-import type { Role, IncidentType, SeverityLevel, GuestStatus, BroadcastScope } from './types';
+import type { HazardPinType, Role, IncidentType, SeverityLevel, GuestStatus, BroadcastScope } from './types';
 
 // ------ Roles -----------------------------------------------
 export const ROLES: Role[] = ['org_admin', 'manager', 'staff', 'guest', 'responder'];
@@ -104,7 +104,6 @@ export const COLLECTIONS = {
 } as const;
 
 // ------ Hazard Pin Types ------------------------------------
-import type { HazardPinType } from './types';
 
 export const HAZARD_PIN_LABELS: Record<HazardPinType, string> = {
   danger:         '🔴 Danger Zone',

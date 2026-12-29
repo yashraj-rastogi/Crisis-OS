@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { Timestamp, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS, INCIDENT_TYPE_LABELS, SEVERITY_COLORS, SEVERITY_LABELS, INCIDENT_STATE_COLORS } from '@/lib/constants';
 import type { IncidentDoc } from '@/services/incident.service';
-import { Timestamp } from 'firebase/firestore';
 import { formatTimeAgo } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { ShieldCheck, ClipboardList, Plus } from 'lucide-react';

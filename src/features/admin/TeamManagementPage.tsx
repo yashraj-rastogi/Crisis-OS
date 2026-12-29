@@ -17,7 +17,7 @@ import { db } from '@/services/firebase';
 import { COLLECTIONS, ROLE_LABELS } from '@/lib/constants';
 import { setUserRole } from '@/services/auth.service';
 import type { Role, UserProfile } from '@/lib/types';
-import { Users, UserPlus, Trash2, ShieldCheck, Briefcase, User } from 'lucide-react';
+import { Users, UserPlus, ShieldCheck, Briefcase, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const ASSIGNABLE_ROLES: { value: string; label: string }[] = [

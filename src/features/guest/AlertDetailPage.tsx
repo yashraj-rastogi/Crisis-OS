@@ -1,3 +1,4 @@
+import { deliveryLabel } from '@/services/delivery';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -75,7 +76,7 @@ export default function AlertDetailPage() {
     setError('');
     setSubmitting(status);
     try {
-      await submitGuestResponse({
+      const result = await submitGuestResponse({
         incidentId:  id,
         propertyId:  user?.propertyId ?? '',
         guestUid:    firebaseUser.uid,
@@ -84,9 +85,9 @@ export default function AlertDetailPage() {
         floorLabel:  'Unknown',
         status,
       });
-      toast.success('Status submitted — stay safe!');
+      toast(deliveryLabel[result]);
       navigate(`/guest/incidents/${id}/check-in`);
-    } catch (err) {
+    } catch {
       setError('Failed to submit status. Please try again.');
     } finally {
       setSubmitting(null);

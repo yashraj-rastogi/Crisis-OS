@@ -22,7 +22,7 @@ export default function DrillConsolePage() {
       const newId = await triggerMockSensorIncident(user.propertyId, user.orgId, user.uid, user.role);
       setIncidentId(newId);
       toast.success('Mock sensor incident triggered!');
-    } catch (err) {
+    } catch {
       toast.error('Failed to trigger mock incident.');
     }
     setLoadingIoT(false);
@@ -37,7 +37,7 @@ export default function DrillConsolePage() {
     try {
       await simulateGuestResponses(incidentId.trim(), user.propertyId);
       toast.success('Mock guest responses seeded!');
-    } catch (err) {
+    } catch {
       toast.error('Failed to seed guest responses.');
     }
     setLoadingGuest(false);

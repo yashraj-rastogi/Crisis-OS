@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 uid:         fbUser.uid,
                 email:       fbUser.email ?? '',
                 displayName: fbUser.displayName ?? '',
-                role:        'org_admin', // Temporarily default to org_admin for testing
+                role:        'guest', // Elevated roles require explicit provisioning.
                 orgId:       null,
                 propertyId:  null,
                 joinedAt:    serverTimestamp(),

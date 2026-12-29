@@ -7,9 +7,8 @@ import { subscribeToResponseAggregates } from '@/services/guestResponse.service'
 import { getSafetyAgentRecommendation } from '@/services/ai.service';
 import type { IncidentDoc } from '@/services/incident.service';
 import { db } from '@/services/firebase';
-import { COLLECTIONS } from '@/lib/constants';
 import type { GuestResponse, IncidentType } from '@/lib/types';
-import { GUEST_STATUS_LABELS, GUEST_STATUS_COLORS, INCIDENT_TYPE_LABELS } from '@/lib/constants';
+import { COLLECTIONS, GUEST_STATUS_LABELS, GUEST_STATUS_COLORS, INCIDENT_TYPE_LABELS } from '@/lib/constants';
 import { Button } from '@/components/ui/Button';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 import { MapOverlay } from '@/components/crisis/MapOverlay';

@@ -22,17 +22,24 @@ export default function GuestHomePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [incidents, setIncidents] = useState<ActiveIncident[]>([]);
+  const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setVerified(false);
+    setIncidents([]);
     if (!user?.propertyId) { setLoading(false); return; }
     const q = query(
       collection(db, COLLECTIONS.INCIDENTS),
       where('propertyId', '==', user.propertyId),
       where('state', '==', 'active'),
     );
-    const unsub = onSnapshot(q, (snap) => {
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+      setVerified(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
       setIncidents(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ActiveIncident)));
+      setLoading(false);
+    }, () => {
+      setVerified(false);
       setLoading(false);
     });
     return unsub;
@@ -43,6 +50,7 @@ export default function GuestHomePage() {
   return (
     <div className="space-y-6">
       {/* Status banner */}
+      {!verified && !loading && <p role="status">Live property status unavailable. Displayed information may be outdated.</p>}
       {hasActive ? (
         <div className="p-4 rounded-2xl bg-red-900/20 border border-red-700/50 animate-pulse-slow">
           <div className="flex items-center gap-3">
@@ -55,15 +63,15 @@ export default function GuestHomePage() {
             </div>
           </div>
         </div>
-      ) : (
+      ) : verified ? (
         <div className="p-6 rounded-2xl bg-emerald-900/20 border border-emerald-700/50 text-center">
           <div className="w-14 h-14 rounded-2xl bg-emerald-900/40 border border-emerald-700 flex items-center justify-center mx-auto mb-3">
             <ShieldCheck className="w-7 h-7 text-emerald-400" />
           </div>
-          <h2 className="text-lg font-bold text-emerald-300">All Clear</h2>
-          <p className="text-sm text-emerald-400/70 mt-1">No active emergencies at your property. Stay safe!</p>
+          <h2 className="text-lg font-bold text-emerald-300">No active alerts</h2>
+          <p className="text-sm text-emerald-400/70 mt-1">No active incidents are listed for this property.</p>
         </div>
-      )}
+      ) : null}
 
       {/* Active incident cards */}
       {incidents.map((inc) => (

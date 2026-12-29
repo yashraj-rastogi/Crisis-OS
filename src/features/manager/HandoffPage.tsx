@@ -36,7 +36,7 @@ export default function HandoffPage() {
       const s = await getHandoffSummary(id);
       setSummary(s);
       toast.success('Handoff summary generated successfully');
-    } catch (e) {
+    } catch {
       toast.error('Failed to generate summary');
     } finally {
       setGenerating(false);

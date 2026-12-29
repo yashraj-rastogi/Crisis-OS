@@ -20,11 +20,24 @@ export default function CheckInPage() {
   const [loading, setLoading]     = useState(true);
   const [updating, setUpdating]   = useState(false);
 
+  const [resolved, setResolved] = useState(false);
+  useEffect(() => {
+    setResolved(false);
+    if (!id) return;
+    return onSnapshot(doc(db, 'guestAlerts', id), snap => {
+      setResolved(snap.data()?.state === 'resolved');
+    }, () => setResolved(false));
+  }, [id]);
+
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
     window.addEventListener('crisis-response-sync', refresh);
-    return () => window.removeEventListener('crisis-response-sync', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('crisis-response-sync', refresh);
+      window.removeEventListener('storage', refresh);
+    };
   }, []);
   const [delivery, setDelivery] = useState<Delivery>('unknown');
 
@@ -35,7 +48,7 @@ export default function CheckInPage() {
       const queued = queuedResponse(id, uid);
       if (queued) {
         setResponse({ status: queued.status });
-        setDelivery('queued');
+        setDelivery(queued.rejected ? 'rejected' : 'queued');
         setLoading(false);
       }
       return queued;
@@ -127,7 +140,7 @@ export default function CheckInPage() {
         </p>
       </div>
 
-      {/* Update status options */}
+      {resolved ? <p role="status">Management marked this incident resolved. Check-ins are closed.</p> : <>
       <p className="text-xs text-slate-500 uppercase tracking-wide mb-3">Update your status</p>
       <div className="w-full space-y-2">
         {[
@@ -145,6 +158,7 @@ export default function CheckInPage() {
           </button>
         ))}
       </div>
+      </>}
     </div>
   );
 }

@@ -114,6 +114,9 @@ export default function HandoffPage() {
           </div>
 
           <div className="glass-card p-6">
+            {summary.registeredGuests != null && <p className="text-sm text-slate-300">
+              {summary.registeredGuests} registered · {summary.pendingCount} awaiting check-in at generation
+            </p>}
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wide">Snapshot Overview</h3>
               <button 
@@ -127,7 +130,7 @@ export default function HandoffPage() {
             
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800">
-                 <div className="text-xs text-slate-500 mb-1">Total Guests</div>
+                 <div className="text-xs text-slate-500 mb-1">Responses</div>
                  <div className="text-xl font-bold text-slate-200">{summary.totalGuests}</div>
                </div>
                <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800">

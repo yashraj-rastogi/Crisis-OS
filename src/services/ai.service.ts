@@ -192,7 +192,7 @@ export async function getSafetyAgentRecommendation(
     const prompt = `You are SafetyAgent, an AI tactical advisor for a hotel manager during an active emergency.
 Incident Type: ${type.replace('_', ' ')}
 Live Guest Status:
-- Total Responded/Notified: ${stats.total}
+- Total responses recorded: ${stats.total}
 - Safe: ${stats.safe}
 - Need Help: ${stats.needHelp}
 - Unable to Move: ${stats.unableToMove}

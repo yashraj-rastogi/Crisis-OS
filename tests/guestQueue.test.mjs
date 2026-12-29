@@ -5,11 +5,10 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 // Use the real service with isolated browser storage and a fake batch writer.
-function setup() {
-  const storage = new Map();
+function setup(storage = new Map(), locks) {
   const commits = [];
   const auth = { currentUser: { uid: 'alice' } };
-  const navigator = { onLine: false };
+  const navigator = { onLine: false, locks };
   const backend = { reject: false };
   const firestore = {
     collection: (_db, key) => key,
@@ -20,6 +19,7 @@ function setup() {
       return {
         set: (ref, fields) => writes.push([ref, fields]),
         commit: async () => {
+          if (backend.denied) throw { code: 'permission-denied' };
           if (backend.reject) throw Error('offline');
           commits.push(writes);
         },
@@ -78,4 +78,31 @@ test('online failure is never returned as confirmed', async () => {
   await assert.rejects(service.submitGuestResponse(request));
   backend.reject = false;
   assert.equal(await service.submitGuestResponse(request), 'confirmed');
+});
+
+test('denied offline updates remain visibly rejected and stop automatic retries', async () => {
+  const { service, navigator, backend, commits } = setup();
+  await service.submitGuestResponse(request);
+  navigator.onLine = true;
+  backend.denied = true;
+  await service.flushOfflineQueue();
+  assert.equal(service.queuedResponse('drill', 'alice').rejected, true);
+  backend.denied = false;
+  await service.flushOfflineQueue();
+  assert.equal(commits.length, 0);
+  assert.equal(await service.submitGuestResponse(request), 'confirmed');
+  assert.equal(commits.length, 1);
+});
+
+test('two tabs replaying persisted storage commit only one batch with Web Locks', async () => {
+  const storage = new Map();
+  let tail = Promise.resolve();
+  const locks = { request(_key, run) { return tail = tail.then(run); } };
+  await setup(storage, locks).service.submitGuestResponse(request);
+  const tabs = [setup(storage, locks), setup(storage, locks)];
+  await Promise.all(tabs.map(tab => {
+    tab.navigator.onLine = true;
+    return tab.service.flushOfflineQueue();
+  }));
+  assert.equal(tabs.flatMap(tab => tab.commits).length, 1);
 });

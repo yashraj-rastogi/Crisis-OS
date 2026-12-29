@@ -88,7 +88,7 @@ export default function ResponderViewPage() {
             </div>
             <div>
               <h1 className="text-lg font-bold text-white">Responder Command View</h1>
-              <p className="text-xs text-slate-400">Read-only live feed • Incident #{id?.slice(0, 8)}</p>
+              <p className="text-xs text-slate-400">{liveAggregates?.verified ? 'Live reports' : 'Snapshot · updates unverified'} • Incident #{id?.slice(0, 8)}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -136,7 +136,7 @@ export default function ResponderViewPage() {
           <div className="glass-card p-4 flex flex-col items-center justify-center text-center">
             <Activity className="w-6 h-6 text-slate-500 mb-2" />
             <div className="text-2xl font-bold text-white">{totalGuests}</div>
-            <div className="text-xs text-slate-400 uppercase tracking-wide">Total Logged</div>
+            <div className="text-xs text-slate-400 uppercase tracking-wide">Responses</div>
           </div>
           <div className="glass-card p-4 flex flex-col items-center justify-center text-center border-b-2 border-b-green-500">
             <Shield className="w-6 h-6 text-green-500 mb-2" />

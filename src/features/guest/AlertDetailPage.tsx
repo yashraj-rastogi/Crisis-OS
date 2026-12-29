@@ -3,8 +3,6 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/services/firebase';
-import { COLLECTIONS, SEVERITY_COLORS, SEVERITY_LABELS } from '@/lib/constants';
-import type { AIStructuredOutput } from '@/lib/types';
 import { submitGuestResponse } from '@/services/guestResponse.service';
 import { useAuth } from '@/contexts/AuthContext';
 import { AlertBanner } from '@/components/ui/AlertBanner';
@@ -57,18 +55,20 @@ export default function AlertDetailPage() {
   const navigate = useNavigate();
   const [lang, setLang] = useGuestLanguage();
 
-  const [incident, setIncident]     = useState<{
-    type: string; propertyId: string; location: { freeText: string; floorId?: string }; aiOutput?: AIStructuredOutput;
-  } | null>(null);
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [error, setError]           = useState('');
 
+  const [alert, setAlert] = useState<{ propertyId: string; floorId?: string; state: string; messageEn: string; messageHi?: string } | null>(null);
+  const [verified, setVerified] = useState(false);
   useEffect(() => {
     if (!id) return;
-    const unsub = onSnapshot(doc(db, COLLECTIONS.INCIDENTS, id), (snap) => {
-      if (snap.exists()) setIncident(snap.data() as typeof incident);
-    });
-    return unsub;
+    setAlert(null);
+    setVerified(false);
+    const stop = onSnapshot(doc(db, 'guestAlerts', id), { includeMetadataChanges: true }, snap => {
+      setAlert(snap.exists() ? snap.data() as NonNullable<typeof alert> : null);
+      setVerified(snap.exists() && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
+    }, () => setVerified(false));
+    return stop;
   }, [id]);
 
   const handleStatus = async (status: StatusOption['status']) => {
@@ -94,11 +94,10 @@ export default function AlertDetailPage() {
     }
   };
 
-  const severity = incident?.aiOutput?.severity ?? 'high';
-  // Pick the instruction in the guest's preferred language, fall back to English
-  const message = incident?.aiOutput?.guestInstructions?.[lang]
-    ?? incident?.aiOutput?.guestInstructions?.en
-    ?? 'An emergency has been reported. Please remain calm and follow all instructions from staff.';
+  const message = lang === 'hi' && alert?.messageHi ? alert.messageHi : alert?.messageEn;
+  if (!alert || alert.state === 'resolved') {
+    return <p role="status">{verified ? message : 'Current alert unavailable. Check with property staff.'}</p>;
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 px-4 py-8 flex flex-col max-w-lg mx-auto">
@@ -106,35 +105,22 @@ export default function AlertDetailPage() {
       <div className="flex justify-end mb-4">
         <LanguageSwitcher value={lang} onChange={setLang} />
       </div>
-      {/* Alert header */}
-      <div className={`glass-card p-5 mb-6 border-2 ${
-        severity === 'critical' ? 'border-red-600 bg-red-950/30' :
-        severity === 'high'     ? 'border-red-700 bg-red-950/20' :
-        'border-amber-700 bg-amber-950/20'
-      }`}>
+      <div className="glass-card p-5 mb-6 border-2 border-red-700 bg-red-950/20">
         <div className="flex items-center gap-3 mb-3">
-          <Siren className={`w-5 h-5 flex-shrink-0 ${
-            severity === 'critical' || severity === 'high' ? 'text-red-400 animate-pulse' : 'text-amber-400'
-          }`} />
-          <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded-full border ${SEVERITY_COLORS[severity]}`}>
-            {SEVERITY_LABELS[severity]} Alert
-          </span>
+          <Siren className="w-5 h-5 text-red-400" />
+          <span className="text-xs font-bold uppercase tracking-widest text-red-300">Property alert</span>
         </div>
-        <p className="text-white font-bold text-lg leading-snug mb-3">
-          {message ?? 'An emergency has been reported. Please remain calm and follow staff instructions.'}
-        </p>
-        {incident?.location?.freeText && (
-          <p className="text-xs text-slate-400">📍 {incident.location.freeText}</p>
-        )}
+        <p className="text-white font-bold text-lg leading-snug mb-3">{message}</p>
+        {!verified && <p role="status">Cached alert. Current status unverified.</p>}
       </div>
 
       {/* Map Overlay — spatial awareness */}
-      {id && incident?.propertyId && (
+      {id && alert.propertyId && (
         <div className="mb-6">
           <MapOverlay
             incidentId={id}
-            propertyId={incident.propertyId}
-            targetFloorId={incident.location?.floorId}
+            propertyId={alert.propertyId}
+            targetFloorId={alert.floorId ?? undefined}
             compact
           />
         </div>
@@ -172,19 +158,6 @@ export default function AlertDetailPage() {
         ))}
       </div>
 
-      {/* Do not list */}
-      {incident?.aiOutput?.doNotList && incident.aiOutput.doNotList.length > 0 && (
-        <div className="mt-6 glass-card p-4 border border-slate-800">
-          <p className="text-xs text-red-400 font-semibold uppercase tracking-wide mb-2">Important — Do NOT:</p>
-          <ul className="space-y-1">
-            {incident.aiOutput.doNotList.map((item, i) => (
-              <li key={i} className="text-xs text-slate-400 flex gap-1.5">
-                <span className="text-red-500">✕</span> {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }

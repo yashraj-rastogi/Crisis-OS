@@ -1,4 +1,7 @@
 // Run only against a fresh local Firestore emulator with firestore.rules loaded.
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import * as firestore from 'firebase/firestore';
 import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { connectFirestoreEmulator, getFirestore, doc, collection, query, where,
@@ -63,9 +66,30 @@ try {
   await setDoc(doc(staff, path), { propertyId: 'hotel', state: 'draft', createdBy: 'staff', createdByRole: 'staff' });
   await deny(read(doc(guest, path)));
   await deny(updateDoc(doc(staff, path), { state: 'active' }));
-  await updateDoc(doc(manager, path), { state: 'active' });
+  const modules = {
+    'firebase/firestore': firestore,
+    '@/services/firebase': { db: manager },
+    '@/lib/constants': { COLLECTIONS: { INCIDENTS: 'incidents', BROADCASTS: 'broadcasts', TIMELINE: 'timeline' } },
+  };
+  const source = readFileSync('src/services/broadcast.service.ts', 'utf8');
+  const service = {};
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  new Function('exports','require',js.outputText)(service, name => modules[name]);
+  const params = { incidentId: 'fire', propertyId: 'hotel', scope: 'all', sentBy: 'manager',
+    sentByRole: 'manager', messageEn: 'Edited drill alert', messageHi: 'अभ्यास' };
+  const race = async state => {
+    const results = await Promise.allSettled([1,2].map(() => service.publishTransition(params, state)));
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1, String(results[0].reason));
+    assert.equal((await read(doc(guest, 'guestAlerts/fire'))).data().state, state);
+  };
+  await deny(updateDoc(doc(manager, path), { state: 'active' }));
+  await race('active');
+  assert.equal((await read(doc(guest, 'guestAlerts/fire'))).data().messageEn, params.messageEn);
+  await deny(read(doc(other, 'guestAlerts/fire')));
+  await list(query(rows(manager,'users','propertyId','hotel'),where('role','==','guest')));
   await deny(read(doc(other, path)));
-  assert.equal((await list(query(rows(guest, 'incidents', 'propertyId', 'hotel'), where('state','==','active')))).size, 1);
+  await deny(read(doc(guest, path)));
+  assert.equal((await list(query(rows(guest, 'guestAlerts', 'propertyId', 'hotel'), where('state','==','active')))).size, 1);
   const ref = doc(guest, 'guestResponses/fire_guest');
   assert.equal((await read(ref)).exists(), false);
   const response = { id: ref.id, incidentId: 'fire', propertyId: 'hotel', guestUid: 'guest', guestName: 'Sam',
@@ -77,6 +101,10 @@ try {
     incidentId: 'fire', metadata: { status: 'safe', roomLabel: '204' }, timestamp: serverTimestamp(),
     message: 'Guest Sam (204) reported: safe' });
   await batch.commit();
+  await setDoc(doc(guest, 'users/guest'), { ...profile, orgId: 'elsewhere', propertyId: 'hostel', joinCode: 'DEF456' });
+  await deny(setDoc(ref, response));
+  await deny(read(doc(guest, 'guestAlerts/fire')));
+  await setDoc(doc(guest, 'users/guest'), profile);
   const board = db => list(rows(db, 'guestResponses', 'incidentId', 'fire'));
   assert.equal((await board(manager)).size, 1);
   await deny(board(guest));
@@ -89,7 +117,11 @@ try {
   await read(doc(responder, 'handoffs/fire'));
   await board(responder);
   await deny(updateDoc(doc(responder, path), { state: 'resolved' }));
-  await updateDoc(doc(manager, path), { state: 'resolved' });
+  await race('resolved');
+  await assert.rejects(service.createBroadcast(params));
+  assert.equal((await read(doc(manager, path))).data().state, 'resolved');
+  assert.equal((await list(rows(manager, 'broadcasts','incidentId','fire'))).size, 2);
+  assert.equal((await list(rows(manager, 'timeline','incidentId','fire'))).size, 5);
   await deny(board(responder));
   await deny(setDoc(ref, response));
   console.log('Access checks passed for five roles across two organizations.');

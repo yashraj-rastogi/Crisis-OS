@@ -13,6 +13,9 @@ export default function StaffHomePage() {
   const { user } = useAuth();
   const navigate  = useNavigate();
 
+  const [alerts, setAlerts] = useState<Record<string, string>>({});
+  const [verified, setVerified] = useState(false);
+  const [alertsVerified, setAlertsVerified] = useState(false);
   const [incidents, setIncidents] = useState<IncidentDoc[]>([]);
   const [loading, setLoading]     = useState(true);
 
@@ -25,7 +28,14 @@ export default function StaffHomePage() {
       where('state', 'in', ['draft', 'active']),
     );
 
-    const unsub = onSnapshot(q, (snap) => {
+    const stopAlerts = onSnapshot(query(collection(db, 'guestAlerts'),
+      where('propertyId', '==', user.propertyId), where('state', '==', 'active')),
+    { includeMetadataChanges: true }, snap => {
+      setAlerts(Object.fromEntries(snap.docs.map(row => [row.id, row.data().messageEn])));
+      setAlertsVerified(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
+    }, () => setAlertsVerified(false));
+    const unsub = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+      setVerified(!snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
       const docs = snap.docs.map((d) => {
         const data = d.data();
         return {
@@ -50,9 +60,9 @@ export default function StaffHomePage() {
       });
       setIncidents(docs);
       setLoading(false);
-    });
+    }, () => { setVerified(false); setLoading(false); });
 
-    return unsub;
+    return () => { unsub(); stopAlerts(); };
   }, [user?.propertyId]);
 
   return (
@@ -85,7 +95,8 @@ export default function StaffHomePage() {
       )}
 
       {/* Incident list */}
-      {!loading && incidents.length === 0 && (
+      {(!verified || !alertsVerified) && <p role="status">Live updates unverified. Information may be incomplete.</p>}
+      {verified && !loading && incidents.length === 0 && (
         <div className="glass-card p-12 text-center">
           <ShieldCheck className="w-10 h-10 text-green-500 mx-auto mb-3" />
           <p className="text-white font-semibold text-lg">All Clear</p>
@@ -118,6 +129,7 @@ export default function StaffHomePage() {
             <span className="text-xs text-slate-500 whitespace-nowrap">{formatTimeAgo(inc.createdAt)}</span>
           </div>
 
+          {alerts[inc.id] && <p className="mb-3 text-sm text-white">Property alert · {alerts[inc.id]}</p>}
           {inc.aiOutput && (
             <div className="bg-slate-800/60 rounded-lg p-3 mb-3">
               <p className="text-xs text-slate-400 mb-1">Next Action</p>

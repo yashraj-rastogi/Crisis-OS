@@ -243,7 +243,8 @@ export interface HandoffSummary {
   affectedZones: string[];
   unresolvedCritical: GuestResponse[]; // need_help + unable_to_move
   timeline: TimelineEvent[];
-  totalGuests: number;
+  totalGuests: number; // Received check-ins (legacy field name)
+  registeredGuests?: number;
   safeCount: number;
   helpCount: number;
   unableCount: number;

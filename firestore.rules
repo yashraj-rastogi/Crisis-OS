@@ -49,7 +49,8 @@ service cloud.firestore {
           || (fields.hasOnly(['orgId']) && me().orgId == null
             && get(/databases/$(database)/documents/organizations/$(d.orgId)).data.createdBy == uid));
       }
-      allow read: if own() || manages(resource.data.propertyId);
+      allow read: if own() || manages(resource.data.propertyId)
+        || (resource.data.role == 'guest' && manager(resource.data.propertyId));
       allow create: if own() && request.resource.data.uid == uid && (join(request.resource.data)
         || (!anon() && request.resource.data.role == 'guest'
           && request.resource.data.orgId == null && request.resource.data.propertyId == null
@@ -85,14 +86,46 @@ service cloud.firestore {
       allow delete: if spatial() && manages(resource.data.propertyId);
     }
     match /incidents/{id} {
-      allow read: if visible(resource.data);
+      allow read: if team(resource.data.propertyId);
       allow create: if team(request.resource.data.propertyId) && request.resource.data.state == 'draft'
         && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdByRole == me().role;
+      function transition(d) {
+        let key = id + '_' + d.state;
+        let alert = getAfter(/databases/$(database)/documents/guestAlerts/$(id)).data;
+        let event = getAfter(/databases/$(database)/documents/timeline/$(key)).data;
+        let sent = getAfter(/databases/$(database)/documents/timeline/$(key + '_broadcast')).data;
+        return manager(resource.data.propertyId)
+          && ((resource.data.state == 'draft' && d.state == 'active' && event.type == 'manager_approved')
+            || (resource.data.state == 'active' && d.state == 'resolved' && event.type == 'incident_resolved'
+              && d.resolvedAt == request.time))
+          && d.diff(resource.data).affectedKeys().hasOnly(['state','broadcastScope','broadcastSentAt','resolvedAt'])
+          && d.broadcastSentAt == request.time && d.broadcastScope == 'all'
+          && alert.state == d.state && alert.sentAt == request.time && alert.incidentId == id
+          && alert == getAfter(/databases/$(database)/documents/broadcasts/$(key)).data
+          && event.timestamp == request.time && event.incidentId == id
+          && sent.timestamp == request.time && sent.type == 'broadcast_sent' && sent.incidentId == id;
+      }
       allow update: if team(resource.data.propertyId)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['propertyId','createdBy','createdByRole'])
-        && (manager(resource.data.propertyId) || (resource.data.createdBy == request.auth.uid
-          && resource.data.state == 'draft'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiOutput','aiGeneratedAt'])));
+        && ((resource.data.state == 'draft' && (manager(resource.data.propertyId) || resource.data.createdBy == request.auth.uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiOutput','aiGeneratedAt']))
+          || transition(request.resource.data));
+    }
+    function publishing(d) {
+      return manager(d.propertyId) && inc(d.incidentId).propertyId == d.propertyId
+        && d.sentBy == request.auth.uid && d.scope == 'all' && d.sentAt == request.time
+        && d.messageEn is string && d.messageEn.size() > 0
+        && d.state != inc(d.incidentId).state
+        && getAfter(/databases/$(database)/documents/incidents/$(d.incidentId)).data.state == d.state;
+    }
+    match /guestAlerts/{id} {
+      allow get: if member(resource.data.propertyId);
+      allow list: if member(resource.data.propertyId) && resource.data.state == 'active';
+      allow create, update: if request.resource.data.incidentId == id && publishing(request.resource.data);
+    }
+    match /broadcasts/{id} {
+      allow read: if team(inc(resource.data.incidentId).propertyId);
+      allow create: if id == request.resource.data.incidentId + '_' + request.resource.data.state
+        && publishing(request.resource.data);
     }
     match /guestResponses/{id} {
       function response(d) {
@@ -119,10 +152,13 @@ service cloud.firestore {
       allow read: if team(inc(resource.data.incidentId).propertyId);
       allow create: if signed() && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole == me().role && request.resource.data.timestamp == request.time
-        && (team(inc(request.resource.data.incidentId).propertyId) || guestEvent(request.resource.data));
+        && (team(inc(request.resource.data.incidentId).propertyId) || guestEvent(request.resource.data))
+        && (!(request.resource.data.type in ['broadcast_sent','manager_approved','incident_resolved'])
+          || (manager(inc(request.resource.data.incidentId).propertyId)
+            && getAfter(/databases/$(database)/documents/incidents/$(request.resource.data.incidentId)).data.broadcastSentAt == request.time));
     }
     match /{kind}/{id} {
-      function info() { return kind in ['broadcasts','hazardPins']; }
+      function info() { return kind == 'hazardPins'; }
       allow read: if info() && (visible(inc(resource.data.incidentId)) || (kind == 'hazardPins' && responder(resource.data.incidentId)));
       allow create: if info() && manager(inc(request.resource.data.incidentId).propertyId);
       allow delete: if kind == 'hazardPins' && manager(inc(resource.data.incidentId).propertyId);

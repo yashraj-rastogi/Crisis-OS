@@ -6,7 +6,6 @@ import { createBroadcast } from '@/services/broadcast.service';
 import type { IncidentDoc } from '@/services/incident.service';
 import type { BroadcastScope } from '@/lib/types';
 import {
-  BROADCAST_SCOPE_LABELS,
   SEVERITY_COLORS,
   SEVERITY_LABELS,
   INCIDENT_TYPE_LABELS,
@@ -15,14 +14,12 @@ import { Button } from '@/components/ui/Button';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 import { Textarea } from '@/components/ui/Textarea';
 import {
-  Send, Users, Layers, UserCheck, CheckCircle2, AlertTriangle, Edit2,
+  Send, Users, CheckCircle2, AlertTriangle, Edit2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const SCOPE_OPTIONS: { value: BroadcastScope; label: string; icon: React.ReactNode; description: string }[] = [
-  { value: 'all',        icon: <Users className="w-4 h-4" />,     label: 'All Guests & Staff', description: 'Send to everyone in the property' },
-  { value: 'floor',      icon: <Layers className="w-4 h-4" />,    label: 'Specific Floor',     description: 'Target guests on a specific floor only' },
-  { value: 'staff-only', icon: <UserCheck className="w-4 h-4" />, label: 'Staff Only',         description: 'Internal message for staff team only' },
+  { value: 'all',        icon: <Users className="w-4 h-4" />,     label: 'Property-wide alert', description: 'Publish in the app for this property' },
 ];
 
 export default function BroadcastPage() {
@@ -52,12 +49,13 @@ export default function BroadcastPage() {
         }
         // Override with manager-edited message if navigated from ReviewIncidentPage
         if (navState?.overrideMessageEn) {
+          setMessageHi('');
           setMessageEn(navState.overrideMessageEn as string);
         }
       })
       .catch(() => setError('Failed to load incident.'))
       .finally(() => setFetching(false));
-  }, [id]);
+  }, [id, navState?.overrideMessageEn]);
 
   const handleSend = async () => {
     if (!messageEn.trim()) { setError('Message cannot be empty.'); return; }
@@ -74,7 +72,7 @@ export default function BroadcastPage() {
         sentBy:     user.uid,
         sentByRole: 'manager',
       });
-      toast.success('Broadcast sent! Incident is now active.');
+      toast.success('Alert published. Incident is active.');
       navigate(`/manager/incidents/${incident.id}/live`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send broadcast.');
@@ -104,6 +102,10 @@ export default function BroadcastPage() {
     );
   }
 
+  if (incident.state !== 'draft') {
+    return <Button onClick={() => navigate('/manager/incidents/' + incident.id + '/live')}>View incident status</Button>;
+  }
+
   const severity = incident.aiOutput?.severity ?? 'high';
 
   return (
@@ -112,7 +114,7 @@ export default function BroadcastPage() {
       <div>
         <h1 className="text-2xl font-bold text-white">Broadcast Center</h1>
         <p className="text-sm text-slate-400 mt-1">
-          Review and send the emergency message to guests and staff
+          Review both languages before publishing in the app. Publication does not confirm receipt.
         </p>
       </div>
 
@@ -233,7 +235,7 @@ export default function BroadcastPage() {
         className="w-full"
         icon={<Send className="w-4 h-4" />}
       >
-        {loading ? 'Sending…' : `Send Broadcast to ${BROADCAST_SCOPE_LABELS[scope]}`}
+        {loading ? 'Sending…' : 'Publish property alert'}
       </Button>
     </div>
   );

@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '@/services/firebase';
-import { COLLECTIONS, INCIDENT_TYPE_LABELS } from '@/lib/constants';
+import { INCIDENT_TYPE_LABELS } from '@/lib/constants';
 import { ShieldCheck, AlertTriangle, ArrowRight } from 'lucide-react';
 import type { IncidentType, IncidentState } from '@/lib/types';
 
@@ -14,8 +14,7 @@ interface ActiveIncident {
   id: string;
   type: IncidentType;
   state: IncidentState;
-  details: string;
-  location: { freeText: string };
+  messageEn: string;
 }
 
 export default function GuestHomePage() {
@@ -30,7 +29,7 @@ export default function GuestHomePage() {
     setIncidents([]);
     if (!user?.propertyId) { setLoading(false); return; }
     const q = query(
-      collection(db, COLLECTIONS.INCIDENTS),
+      collection(db, 'guestAlerts'),
       where('propertyId', '==', user.propertyId),
       where('state', '==', 'active'),
     );
@@ -94,8 +93,7 @@ export default function GuestHomePage() {
                 <Badge variant="high" dot className="mb-2">
                   {INCIDENT_TYPE_LABELS[inc.type] || inc.type}
                 </Badge>
-                <p className="text-sm text-slate-300 mt-1">{inc.details?.slice(0, 120)}</p>
-                <p className="text-xs text-slate-500 mt-1">{inc.location?.freeText}</p>
+                <p className="text-sm text-slate-300 mt-1">{inc.messageEn?.slice(0, 120)}</p>
               </div>
               <ArrowRight className="w-5 h-5 text-slate-500 flex-shrink-0 mt-1" />
             </div>

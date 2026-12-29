@@ -45,19 +45,31 @@ function sameResponse(a: SubmitResponseParams, b: SubmitResponseParams) {
   return a.guestUid === b.guestUid && a.incidentId === b.incidentId;
 }
 
-function readQueue(): SubmitResponseParams[] {
+type Queued = SubmitResponseParams & { rejected?: boolean };
+
+async function withQueueLock<T>(task: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request(OFFLINE_QUEUE_KEY, task) : await task();
+}
+
+function readQueue(): Queued[] {
   return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
 }
 
 export async function submitGuestResponse(params: SubmitResponseParams): Promise<Delivery> {
+  return withQueueLock(() => submitLocked(params));
+}
+
+async function submitLocked(params: SubmitResponseParams): Promise<Delivery> {
   if (params.guestUid !== auth.currentUser?.uid) throw Error('Session changed');
   const queue = readQueue();
   if (!navigator.onLine || queue.some(item => sameResponse(item, params))) {
     const next = queue.filter(item => !sameResponse(item, params));
     localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([...next, params]));
     if (navigator.onLine) {
-      await flushOfflineQueue();
-      if (!queuedResponse(params.incidentId, params.guestUid)) return 'confirmed';
+      await replay();
+      const remaining = queuedResponse(params.incidentId, params.guestUid);
+      if (!remaining) return 'confirmed';
+      if (remaining.rejected) return 'rejected';
     }
     return 'queued';
   }
@@ -110,21 +122,28 @@ async function replay() {
   for (const item of readQueue()) {
     if (!navigator.onLine || item.guestUid !== auth.currentUser?.uid) continue;
     const latest = queuedResponse(item.incidentId, item.guestUid);
-    if (!latest) continue;
+    if (!latest || latest.rejected) continue;
     try {
       await commitResponse(latest);
       // Keep pending records durable until both Firestore writes commit.
       const next = readQueue().filter(row => JSON.stringify(row) !== JSON.stringify(latest));
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
       window.dispatchEvent(new Event('crisis-response-sync'));
-    } catch {
-      console.warn('Guest status still pending');
+    } catch (error) {
+      if ((error as { code?: string }).code === 'permission-denied') {
+        const next = readQueue().map(row => JSON.stringify(row) === JSON.stringify(latest)
+          ? { ...row, rejected: true } : row);
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+        window.dispatchEvent(new Event('crisis-response-sync'));
+      } else {
+        console.warn('Guest status still pending');
+      }
     }
   }
 }
 
 export function flushOfflineQueue() {
-  syncing ??= replay().finally(() => { syncing = undefined; });
+  syncing ??= withQueueLock(replay).finally(() => { syncing = undefined; });
   return syncing;
 }
 
@@ -137,6 +156,7 @@ if (typeof window !== 'undefined') {
 // ── Realtime Aggregate Subscription ──────────────────────────
 
 export interface ResponseAggregates {
+  verified: boolean;
   safe: number;
   needHelp: number;
   unableToMove: number;
@@ -160,7 +180,7 @@ export function subscribeToResponseAggregates(
     where('incidentId', '==', incidentId),
   );
 
-  return onSnapshot(q, (snap) => {
+  return onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
     const responses: GuestResponse[] = snap.docs.map((d) => {
       const data = d.data();
       return {
@@ -180,11 +200,12 @@ export function subscribeToResponseAggregates(
     });
 
     const agg: ResponseAggregates = {
+      verified: !snap.metadata.fromCache && !snap.metadata.hasPendingWrites,
       safe:         responses.filter((r) => r.status === 'safe').length,
       needHelp:     responses.filter((r) => r.status === 'need_help').length,
       unableToMove: responses.filter((r) => r.status === 'unable_to_move').length,
       pending:      responses.filter((r) => r.status === 'pending').length,
-      total:        responses.length,
+      total:        responses.filter(r => r.status !== 'pending').length,
       responses,
     };
 

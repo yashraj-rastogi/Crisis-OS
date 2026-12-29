@@ -20,13 +20,17 @@ Start a fresh emulator using `java -jar cloud-firestore-emulator-v1.19.8.jar --h
 
 1. Review all historical memberships and privileged profiles against trusted records. Earlier rules allowed self-assignment. Provision the first verified administrator in a trusted environment with matching uid, role org_admin, email, orgId and propertyId. Use explicit nulls for both IDs if setup is pending.
 2. Enable anonymous sign-in in staging. For each legacy active property, create guestAccess/{joinCode} containing only propertyId and orgId matching the property. Resolve duplicate or previously disclosed codes by issuing new codes and replacing QR signs. Have existing anonymous guests rejoin. New properties create the lookup atomically.
-3. Coordinate client and rule deployment in staging. Verify guestResponses collection names, indexes and error handling. Review incident contents before using any personal data. Guests can read the entire active incident document. Separate guest-facing information, add rate limiting and move browser model calls behind an authenticated service before production.
+3. Coordinate client and rule deployment in staging. Verify guestResponses collection names, indexes and error handling. Review incident contents before using any personal data. Guests now read guestAlerts instead of internal incident documents. Add rate limiting and move browser model calls behind an authenticated service before production.
 
 ## Phase 3 • Incident consistency
 
-- Commit manager approval, activation, broadcast and timeline updates atomically with repeat-click and concurrent resolve tests.
-- Distinguish registered guest counts from received responses. Confirm pending, need-help and unable-to-move counts against a known roster. Include stale and disconnected views.
-- Check guest replay against resolved incidents, changed properties and simultaneous tabs. Confirm retention, cleanup and deduplication across browser restart. Do not claim guaranteed delivery.
+Approval and resolution each use a Firestore transaction. It commits the state, broadcast, guest alert and two timeline records together. The emulator exercises racing submissions, direct state writes, resolution, property changes and guest access to published messages. A successful commit records publication in the app. Receipt and human acknowledgement remain unverified.
+
+Only property-wide publication is enabled. Floor and staff-only targeting require independently enforced audience membership. Before upgrading an existing installation, finish active drills or migrate active alerts to guestAlerts with reviewed text. Coordinate the client and rules rollout. Legacy clients and missing alert documents can otherwise leave guests without current messages.
+
+The dashboard counts current guest profiles. Pending means registered IDs without a recorded status for the incident. Reports from former members remain in the response totals. Profiles do not measure occupancy, unique people or online presence. Stale registrations need a checkout and retention policy. Managers can read guest profiles for their assigned property. Handoffs are snapshots from separate server reads.
+
+Offline retries use Web Locks when supported. Denied writes stay visibly rejected until manually replaced. Local storage persists across reloads and still requires a retention policy. The simulated two-tab test does not establish exactly-once delivery after a browser crash or on browsers without Web Locks.
 
 ## Phase 4 • Demonstration and portfolio
 

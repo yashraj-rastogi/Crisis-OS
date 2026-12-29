@@ -1,14 +1,14 @@
 import { summarizeRoster } from '@/services/roster';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { collection, query, where, doc, onSnapshot, Timestamp } from 'firebase/firestore';
 import { useAuth } from '@/contexts/AuthContext';
 import { resolveIncident } from '@/services/incident.service';
-import { subscribeToResponseAggregates } from '@/services/guestResponse.service';
+import { acknowledgeResponse, subscribeToResponseAggregates } from '@/services/guestResponse.service';
 import { getSafetyAgentRecommendation } from '@/services/ai.service';
 import type { IncidentDoc } from '@/services/incident.service';
 import { db } from '@/services/firebase';
-import type { GuestResponse, IncidentType } from '@/lib/types';
+import type { GuestResponse } from '@/lib/types';
 import { COLLECTIONS, GUEST_STATUS_LABELS, GUEST_STATUS_COLORS, INCIDENT_TYPE_LABELS } from '@/lib/constants';
 import { Button } from '@/components/ui/Button';
 import { AlertBanner } from '@/components/ui/AlertBanner';
@@ -54,7 +54,7 @@ function KPICard({ label, count, total, icon, colorClass, urgent }: KPICardProps
   );
 }
 
-function SafetyAgentPanel({ type, agg, state }: { type: IncidentType, agg: any, state: string }) {
+function SafetyAgentPanel({ incidentId, agg, state }: { incidentId: string, agg: any, state: string }) {
   const [recommendation, setRecommendation] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const aggRef = useRef(agg);
@@ -63,19 +63,19 @@ function SafetyAgentPanel({ type, agg, state }: { type: IncidentType, agg: any, 
     aggRef.current = agg;
   }, [agg]);
 
-  const fetchRecommendation = async () => {
+  const fetchRecommendation = useCallback(async () => {
     if (state === 'resolved') return;
     setLoading(true);
-    const rec = await getSafetyAgentRecommendation(type, aggRef.current);
+    const rec = await getSafetyAgentRecommendation(incidentId, aggRef.current);
     setRecommendation(rec);
     setLoading(false);
-  };
+  }, [incidentId, state]);
 
   useEffect(() => {
     fetchRecommendation();
     const interval = setInterval(fetchRecommendation, 30000); // refresh every 30s
     return () => clearInterval(interval);
-  }, [type, state]);
+  }, [fetchRecommendation]);
 
   if (state === 'resolved') return null;
 
@@ -87,7 +87,7 @@ function SafetyAgentPanel({ type, agg, state }: { type: IncidentType, agg: any, 
       <div className="flex items-center justify-between mb-3 relative z-10">
         <div className="flex items-center gap-2 text-indigo-400">
           <Sparkles className="w-4 h-4" />
-          <h3 className="text-xs font-bold uppercase tracking-wider">SafetyAgent AI Advisor</h3>
+          <h3 className="text-xs font-bold uppercase tracking-wider">Check-in summary</h3>
         </div>
         <button 
           onClick={fetchRecommendation} 
@@ -289,7 +289,7 @@ export default function LiveResponseBoard() {
       </div>
 
       {/* SafetyAgent AI Recommendation Panel */}
-      {verified && <SafetyAgentPanel type={incident.type} agg={agg} state={incident.state} />}
+      {verified && <SafetyAgentPanel incidentId={incident.id} agg={agg} state={incident.state} />}
 
       {/* Spatial Awareness Map — Managers can place hazard pins */}
       {id && incident.propertyId && incident.state !== 'resolved' && (
@@ -305,7 +305,7 @@ export default function LiveResponseBoard() {
       {/* Total badge */}
       <div className="flex items-center gap-2 text-sm text-slate-400">
         <Users className="w-4 h-4" />
-        {agg.total} responses · {agg.registered} registered guest profiles · Pending counts registered profiles without a response
+        Responses {agg.total} · Registered profiles {agg.registered} · Pending {agg.pending}
       </div>
 
       {/* Critical guests (need help or can't move) — always visible */}
@@ -321,7 +321,17 @@ export default function LiveResponseBoard() {
                 <div key={r.id} className="flex items-center justify-between bg-slate-800/60 rounded-lg px-3 py-2">
                   <div>
                     <p className="text-sm font-medium text-white">{r.guestName}</p>
-                    <p className="text-xs text-slate-400">{r.roomLabel} · {r.floorLabel}</p>
+                    <p className="text-xs text-slate-400">Room {r.roomLabel} · Floor {r.floorLabel}</p>
+                    {verified && r.acknowledgedBy ? <p className="text-xs text-green-300">Acknowledged</p>
+                      : incident.state === 'active' && user && (
+                        <Button size="sm" disabled={!verified} onClick={async () => {
+                          try {
+                            await acknowledgeResponse(r, user.uid);
+                          } catch {
+                            toast.error('Acknowledgement unavailable. Check the latest report.');
+                          }
+                        }}>Acknowledge request</Button>
+                      )}
                   </div>
                   <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${GUEST_STATUS_COLORS[r.status]}`}>
                     {GUEST_STATUS_LABELS[r.status]}
@@ -343,7 +353,7 @@ export default function LiveResponseBoard() {
               <div key={r.id} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-800/30 transition-colors">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white truncate">{r.guestName}</p>
-                  <p className="text-xs text-slate-400">{r.roomLabel} · {r.floorLabel}</p>
+                  <p className="text-xs text-slate-400">Room {r.roomLabel} · Floor {r.floorLabel}</p>
                 </div>
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${GUEST_STATUS_COLORS[r.status]}`}>
                   {GUEST_STATUS_LABELS[r.status]}

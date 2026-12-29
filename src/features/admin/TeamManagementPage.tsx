@@ -4,7 +4,7 @@
 // for the active property and assign roles to new users.
 // ============================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 import { Button } from '@/components/ui/Button';
@@ -47,12 +47,7 @@ export default function TeamManagementPage() {
   const propertyId = user?.propertyId;
   const orgId = user?.orgId;
 
-  useEffect(() => {
-    if (!propertyId) { setLoadingTeam(false); return; }
-    loadTeam();
-  }, [propertyId]);
-
-  const loadTeam = async () => {
+  const loadTeam = useCallback(async () => {
     if (!propertyId) return;
     setLoadingTeam(true);
     try {
@@ -70,7 +65,12 @@ export default function TeamManagementPage() {
     } finally {
       setLoadingTeam(false);
     }
-  };
+  }, [propertyId]);
+
+  useEffect(() => {
+    if (!propertyId) { setLoadingTeam(false); return; }
+    loadTeam();
+  }, [propertyId, loadTeam]);
 
   const handleAssign = async () => {
     setError('');

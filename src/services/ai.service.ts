@@ -5,60 +5,23 @@
 // and falls back to AI_FALLBACK_TEMPLATES on failure.
 // ============================================================
 
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { httpsCallable } from 'firebase/functions';
 import {
   doc,
   updateDoc,
   serverTimestamp,
 } from 'firebase/firestore';
-import { db } from '@/services/firebase';
+import { db, functions } from '@/services/firebase';
 import { COLLECTIONS, AI_FALLBACK_TEMPLATES } from '@/lib/constants';
 import type { AIStructuredOutput, IncidentType, Role } from '@/lib/types';
 import { addTimelineEvent } from '@/services/timeline.service';
 
-// ── Gemini client ────────────────────────────────────────────
-const genAI = new GoogleGenerativeAI(
-  import.meta.env.VITE_GEMINI_API_KEY as string,
-);
-
-const MODEL = 'gemini-2.5-flash';
-
-// ── Prompt template ──────────────────────────────────────────
-function buildPrompt(
-  type: IncidentType,
-  location: string,
-  details: string,
-): string {
-  return `You are an expert crisis response coordinator for a hospitality property (hotel/hostel).
-A ${type.replace('_', ' ')} emergency has been reported.
-
-Location: ${location}
-Staff report: "${details}"
-
-Respond ONLY with a valid JSON object (no markdown, no explanation) matching this exact schema:
-{
-  "summary": "<2-3 sentence factual situation summary for internal use>",
-  "severity": "<one of: low | medium | high | critical>",
-  "guestInstructions": {
-    "en": "<calm, clear 1-2 sentence instruction for guests in English, max 60 words>",
-    "hi": "<same instruction translated to Hindi>",
-    "es": "<same instruction translated to Spanish>",
-    "fr": "<same instruction translated to French>"
-  },
-  "staffChecklist": [
-    "<immediate action 1>",
-    "<immediate action 2>",
-    "<immediate action 3>",
-    "<immediate action 4>",
-    "<immediate action 5>"
-  ],
-  "escalationRecommendation": "<one sentence on whether/how to escalate to external services>",
-  "doNotList": [
-    "<thing guests/staff must NOT do 1>",
-    "<thing guests/staff must NOT do 2>",
-    "<thing guests/staff must NOT do 3>"
-  ]
-}`;
+async function assistant(incidentId: string, mode: 'draft' | 'summary', stats?: unknown) {
+  if (import.meta.env.VITE_ENABLE_ASSISTANT !== 'true' || import.meta.env.VITE_USE_EMULATORS === 'true') {
+    throw Error('Assistant disabled');
+  }
+  const call = httpsCallable<unknown, string>(functions, 'incidentAssistant', { timeout: 20000 });
+  return (await call({ incidentId, mode, ...(stats ? { stats } : {}) })).data.trim();
 }
 
 // ── Normalizer ───────────────────────────────────────────────
@@ -84,9 +47,9 @@ function normalizeOutput(raw: unknown): AIStructuredOutput {
     summary:                 typeof r.summary === 'string' ? r.summary : 'Emergency situation in progress. Please follow staff instructions.',
     severity,
     guestInstructions,
-    staffChecklist:          Array.isArray(r.staffChecklist) ? r.staffChecklist.filter(Boolean) : ['Assess situation', 'Alert management', 'Assist guests as needed'],
+    staffChecklist:          Array.isArray(r.staffChecklist) ? r.staffChecklist.filter(item => typeof item === 'string') : ['Assess situation', 'Alert management', 'Assist guests as needed'],
     escalationRecommendation:typeof r.escalationRecommendation === 'string' ? r.escalationRecommendation : 'Contact relevant emergency services as appropriate.',
-    doNotList:               Array.isArray(r.doNotList) ? r.doNotList.filter(Boolean) : [],
+    doNotList:               Array.isArray(r.doNotList) ? r.doNotList.filter(item => typeof item === 'string') : [],
   };
 }
 
@@ -135,16 +98,13 @@ export interface StructureIncidentParams {
 export async function structureIncident(
   params: StructureIncidentParams,
 ): Promise<AIStructuredOutput> {
-  const { incidentId, type, location, details, actorUid, actorRole } = params;
+  const { incidentId, type, actorUid, actorRole } = params;
 
   let output: AIStructuredOutput;
 
+  let source = 'Model';
   try {
-    const model = genAI.getGenerativeModel({ model: MODEL });
-    const prompt = buildPrompt(type, location, details);
-    const result = await model.generateContent(prompt);
-    const text   = result.response.text().trim();
-
+    const text = await assistant(incidentId, 'draft');
     // Strip possible markdown code fences
     const jsonText = text.startsWith('```')
       ? text.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '')
@@ -152,8 +112,8 @@ export async function structureIncident(
 
     const parsed = JSON.parse(jsonText);
     output = normalizeOutput(parsed);
-  } catch (err) {
-    console.warn('[AI] Gemini call failed, using fallback:', err);
+  } catch {
+    source = 'Template';
     output = getFallback(type);
   }
 
@@ -170,7 +130,7 @@ export async function structureIncident(
       type: 'ai_generated',
       actorUid,
       actorRole,
-      message: `AI structured output generated (severity: ${output.severity})`,
+      message: `${source} draft created (severity: ${output.severity})`,
     });
   } catch (storeErr) {
     console.error('[AI] Failed to persist AI output:', storeErr);
@@ -184,27 +144,12 @@ export async function structureIncident(
  * based on live aggregate guest stats.
  */
 export async function getSafetyAgentRecommendation(
-  type: IncidentType,
+  incidentId: string,
   stats: { safe: number; needHelp: number; unableToMove: number; pending: number; total: number }
 ): Promise<string> {
   try {
-    const model = genAI.getGenerativeModel({ model: MODEL });
-    const prompt = `You are SafetyAgent, an AI tactical advisor for a hotel manager during an active emergency.
-Incident Type: ${type.replace('_', ' ')}
-Live Guest Status:
-- Total responses recorded: ${stats.total}
-- Safe: ${stats.safe}
-- Need Help: ${stats.needHelp}
-- Unable to Move: ${stats.unableToMove}
-- Pending (No Response): ${stats.pending}
-
-Based on these numbers, give ONE short tactical recommendation (max 2 sentences). Be direct and actionable.
-Example: "70% of guests are unaccounted for. Recommend dispatching search teams to upper floors."`;
-
-    const result = await model.generateContent(prompt);
-    return result.response.text().trim();
-  } catch (err) {
-    console.warn('[AI] SafetyAgent call failed:', err);
-    return 'Monitor the situation closely and await further guest check-ins.';
+    return await assistant(incidentId, 'summary', stats);
+  } catch {
+    return 'Automated summary unavailable. Review the recorded check-ins above.';
   }
 }

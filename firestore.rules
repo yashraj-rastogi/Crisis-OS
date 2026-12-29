@@ -130,6 +130,7 @@ service cloud.firestore {
     match /guestResponses/{id} {
       function response(d) {
         return anon() && member(d.propertyId)
+          && d.get('acknowledgedBy', null) == null && d.get('acknowledgedAt', null) == null
           && d.guestUid == request.auth.uid && id == d.incidentId + '_' + request.auth.uid && d.id == id
           && d.guestName == me().displayName && d.roomLabel == (me().roomId == null ? 'Unknown' : me().roomId)
           && d.status in ['safe','need_help','unable_to_move'] && d.updatedAt == request.time
@@ -139,7 +140,16 @@ service cloud.firestore {
         && (resource == null || (resource.data.guestUid == request.auth.uid && member(resource.data.propertyId)));
       allow read: if team(inc(resource.data.incidentId).propertyId) || responder(resource.data.incidentId);
       allow create: if signed() && response(request.resource.data);
-      allow update: if signed() && resource.data.guestUid == request.auth.uid && response(request.resource.data);
+      function acknowledge(d) {
+        return manager(resource.data.propertyId) && resource.data.status in ['need_help','unable_to_move']
+          && resource.data.get('acknowledgedBy', null) == null
+          && inc(resource.data.incidentId).state == 'active'
+          && inc(resource.data.incidentId).propertyId == resource.data.propertyId
+          && d.diff(resource.data).affectedKeys().hasOnly(['acknowledgedBy','acknowledgedAt'])
+          && d.acknowledgedBy == request.auth.uid && d.acknowledgedAt == request.time;
+      }
+      allow update: if signed() && ((resource.data.guestUid == request.auth.uid && response(request.resource.data))
+        || acknowledge(request.resource.data));
     }
     match /timeline/{id} {
       function guestEvent(d) {
@@ -149,8 +159,13 @@ service cloud.firestore {
           && d.metadata.status == r.status && d.metadata.roomLabel == r.roomLabel
           && d.message == 'Guest ' + r.guestName + ' (' + r.roomLabel + ') reported: ' + r.status;
       }
+      function validAcknowledgement(d) {
+        let response = getAfter(/databases/$(database)/documents/guestResponses/$(d.metadata.responseId)).data;
+        return response.incidentId == d.incidentId && response.acknowledgedAt == request.time
+          && response.acknowledgedBy == request.auth.uid;
+      }
       allow read: if team(inc(resource.data.incidentId).propertyId);
-      allow create: if signed() && request.resource.data.actorUid == request.auth.uid
+      allow create: if signed() && (request.resource.data.type != 'request_acknowledged' || validAcknowledgement(request.resource.data)) && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole == me().role && request.resource.data.timestamp == request.time
         && (team(inc(request.resource.data.incidentId).propertyId) || guestEvent(request.resource.data))
         && (!(request.resource.data.type in ['broadcast_sent','manager_approved','incident_resolved'])

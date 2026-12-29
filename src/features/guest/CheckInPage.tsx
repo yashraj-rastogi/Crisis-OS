@@ -62,7 +62,7 @@ export default function CheckInPage() {
         if (readQueue()) return;
         const data = snap.data();
         setDelivery(deliveryState(snap.exists(), snap.metadata.fromCache, snap.metadata.hasPendingWrites, false));
-        setResponse(data ? { status: data.status, updatedAt: data.updatedAt?.toDate?.() } : null);
+        setResponse(data ? { status: data.status, acknowledgedBy: data.acknowledgedBy, updatedAt: data.updatedAt?.toDate?.() } : null);
         setLoading(false);
       },
       () => {
@@ -86,7 +86,6 @@ export default function CheckInPage() {
       });
       setResponse({ status: newStatus, updatedAt: new Date() });
       setDelivery(result);
-      toast(deliveryLabel[result]);
     } catch {
       setDelivery('unknown');
       toast.error('Failed to update status.');
@@ -136,7 +135,9 @@ export default function CheckInPage() {
       {/* Instructions */}
       <div className="glass-card p-5 w-full mb-6 text-center">
         <p className="text-sm text-slate-300">
-          This app does not call emergency services or confirm that staff have seen your request.
+          {delivery === 'confirmed' && response?.acknowledgedBy
+            ? 'A manager acknowledged your request. This does not confirm that help has been dispatched.'
+            : 'This app does not call emergency services. No manager acknowledgement confirmed.'}
         </p>
       </div>
 

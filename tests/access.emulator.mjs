@@ -101,6 +101,13 @@ try {
     incidentId: 'fire', metadata: { status: 'safe', roomLabel: '204' }, timestamp: serverTimestamp(),
     message: 'Guest Sam (204) reported: safe' });
   await batch.commit();
+  await deny(updateDoc(ref, { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'guest' }));
+  await deny(updateDoc(doc(manager, ref.path), { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'manager' }));
+  await setDoc(ref, { ...response, status: 'need_help' });
+  await deny(updateDoc(doc(staff, ref.path), { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'staff' }));
+  await updateDoc(doc(manager, ref.path), { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'manager' });
+  await setDoc(ref, { ...response, acknowledgedAt: null, acknowledgedBy: null });
+  assert.equal((await read(ref)).data().acknowledgedBy, null);
   await setDoc(doc(guest, 'users/guest'), { ...profile, orgId: 'elsewhere', propertyId: 'hostel', joinCode: 'DEF456' });
   await deny(setDoc(ref, response));
   await deny(read(doc(guest, 'guestAlerts/fire')));

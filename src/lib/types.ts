@@ -169,6 +169,7 @@ export interface GuestResponse {
   zone?: string;
   status: GuestStatus;
   note?: string;
+  acknowledgedBy?: string;
   respondedAt: Date;
   updatedAt: Date;
 }
@@ -213,6 +214,7 @@ export type TimelineEventType =
   | 'ai_generated'
   | 'manager_approved'
   | 'broadcast_sent'
+  | 'request_acknowledged'
   | 'guest_response'
   | 'staff_update'
   | 'responder_viewed'

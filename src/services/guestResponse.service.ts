@@ -7,6 +7,7 @@
 import {
   collection,
   doc,
+  runTransaction,
   writeBatch,
   query,
   where,
@@ -94,6 +95,8 @@ async function commitResponse(params: SubmitResponseParams) {
       respondedAt: serverTimestamp(),
       updatedAt:   serverTimestamp(),
       ...rest,
+      acknowledgedBy: null,
+      acknowledgedAt: null,
     },
     { merge: true },
   );
@@ -188,6 +191,7 @@ export function subscribeToResponseAggregates(
         incidentId:   data.incidentId,
         propertyId:   data.propertyId,
         guestUid:     data.guestUid,
+        acknowledgedBy: data.acknowledgedBy ?? undefined,
         guestName:    data.guestName,
         roomLabel:    data.roomLabel,
         floorLabel:   data.floorLabel,
@@ -211,4 +215,22 @@ export function subscribeToResponseAggregates(
 
     callback(agg);
   }, onError);
+}
+
+export async function acknowledgeResponse(row: GuestResponse, uid: string) {
+  const ref = doc(db, COLLECTIONS.GUEST_RESPONSES, row.id);
+  await runTransaction(db, async tx => {
+    const current = (await tx.get(ref)).data();
+    if (!current || current.status !== row.status || current.acknowledgedBy
+      || current.updatedAt.toDate().getTime() !== row.updatedAt.getTime()) {
+      throw Error('Check-in changed. Review the latest report.');
+    }
+    const event = doc(collection(db, COLLECTIONS.TIMELINE));
+    tx.set(event, {
+      id: event.id, incidentId: row.incidentId, timestamp: serverTimestamp(),
+      actorUid: uid, actorRole: 'manager', type: 'request_acknowledged',
+      message: 'Manager acknowledged a guest request', metadata: { responseId: row.id },
+    });
+    tx.update(ref, { acknowledgedBy: uid, acknowledgedAt: serverTimestamp() });
+  });
 }

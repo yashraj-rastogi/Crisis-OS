@@ -1,6 +1,6 @@
 # Crisis OS engineering review • 29 December 2026
 
-Base revision 0e6056b. Treat this as a prototype for supervised drills with synthetic data. No production dispatch integration or authenticated multi-role test has been verified.
+Base revision 0e6056b. Treat this as a prototype for supervised drills with synthetic data. The local multi-role drill uses emulators. There is no production dispatch integration.
 
 ## Phase 1 • Build and guest feedback
 
@@ -20,7 +20,7 @@ Start a fresh emulator using `java -jar cloud-firestore-emulator-v1.19.8.jar --h
 
 1. Review all historical memberships and privileged profiles against trusted records. Earlier rules allowed self-assignment. Provision the first verified administrator in a trusted environment with matching uid, role org_admin, email, orgId and propertyId. Use explicit nulls for both IDs if setup is pending.
 2. Enable anonymous sign-in in staging. For each legacy active property, create guestAccess/{joinCode} containing only propertyId and orgId matching the property. Resolve duplicate or previously disclosed codes by issuing new codes and replacing QR signs. Have existing anonymous guests rejoin. New properties create the lookup atomically.
-3. Coordinate client and rule deployment in staging. Verify guestResponses collection names, indexes and error handling. Review incident contents before using any personal data. Guests now read guestAlerts instead of internal incident documents. Add rate limiting and move browser model calls behind an authenticated service before production.
+3. Coordinate client and rule deployment in staging. Verify guestResponses collection names, indexes and error handling. Review incident contents before using any personal data. Guests now read guestAlerts instead of internal incident documents. Keep the optional model service disabled until its configuration, usage limits and data handling are reviewed.
 
 ## Phase 3 • Incident consistency
 
@@ -34,4 +34,8 @@ Offline retries use Web Locks when supported. Denied writes stay visibly rejecte
 
 ## Phase 4 • Demonstration and portfolio
 
-Record a fictitious hotel drill with separate guest, manager and responder sessions. Show a failed connection, pending submission, confirmed write, explicitly acknowledged human response and final handoff. Publish a verified demo URL, setup template, CI evidence and a short architecture note. Explain who built each part. For interviews, emphasize the distinction between sending a message, confirming storage and receiving human acknowledgement. Avoid claims of real-world deployments or emergency response outcomes without evidence.
+The [browser drill](../tests/drill.cjs) exercises separate manager, guest and responder sessions against local Firebase Auth and Firestore emulators. It starts from a seeded draft. The manager acknowledgement transaction checks the current status and revision and appends an audit event. Each later guest report clears the acknowledgement. The guest-facing text distinguishes human review from dispatch.
+
+The [workflow](../.github/workflows/drill.yml) builds the frontend and functions, runs unit and access tests and exercises the browser drill. It has read-only repository permissions and no deployment step. Review its actual run before claiming hosted CI results.
+
+A useful interview example is the difference between a queued request, a confirmed database write and a manager acknowledgement. Demonstrate a connection loss and recovery, then close the drill and reload the responder view. Report only observed prototype behavior. The tests do not certify service availability, device compatibility, emergency response times or real-world outcomes.

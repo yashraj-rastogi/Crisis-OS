@@ -182,7 +182,7 @@ export default function BroadcastPage() {
         {incident.aiOutput && !isEditing && (
           <div className="text-xs text-emerald-400 flex items-center gap-1.5 mb-3">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            AI-generated message • approved by you
+            Draft message • review before publishing
           </div>
         )}
 
@@ -223,7 +223,7 @@ export default function BroadcastPage() {
       {!incident.aiOutput && (
         <AlertBanner type="warning">
           <AlertTriangle className="w-4 h-4 inline mr-1" />
-          AI analysis may still be loading. You can still send a manual message.
+          A draft may still be loading. You can still send a manual message.
         </AlertBanner>
       )}
 

@@ -1,4 +1,3 @@
-import { deliveryLabel } from '@/services/delivery';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -11,7 +10,6 @@ import { MapOverlay } from '@/components/crisis/MapOverlay';
 import {
   ShieldCheck, AlertCircle, MoveHorizontal, Loader2, Siren,
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 
 interface StatusOption {
   status: 'safe' | 'need_help' | 'unable_to_move';
@@ -76,7 +74,7 @@ export default function AlertDetailPage() {
     setError('');
     setSubmitting(status);
     try {
-      const result = await submitGuestResponse({
+      await submitGuestResponse({
         incidentId:  id,
         propertyId:  user?.propertyId ?? '',
         guestUid:    firebaseUser.uid,
@@ -85,7 +83,6 @@ export default function AlertDetailPage() {
         floorLabel:  'Unknown',
         status,
       });
-      toast(deliveryLabel[result]);
       navigate(`/guest/incidents/${id}/check-in`);
     } catch {
       setError('Failed to submit status. Please try again.');

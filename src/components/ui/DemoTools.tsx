@@ -13,7 +13,7 @@ export function DemoTools() {
   const [isOpen, setIsOpen] = useState(false);
 
   // Only show in development
-  if (import.meta.env.PROD) return null;
+  if (import.meta.env.PROD || import.meta.env.VITE_USE_EMULATORS === 'true') return null;
 
   const handleSeedProperty = async () => {
     if (!user) {

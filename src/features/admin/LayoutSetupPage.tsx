@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
@@ -31,12 +31,7 @@ export default function LayoutSetupPage() {
 
   const propertyId = user?.propertyId;
 
-  useEffect(() => {
-    if (!propertyId) return;
-    loadFloors();
-  }, [propertyId]);
-
-  const loadFloors = async () => {
+  const loadFloors = useCallback(async () => {
     if (!propertyId) return;
     const raw = await getFloorsByProperty(propertyId);
     const withRooms: FloorItem[] = [];
@@ -62,7 +57,12 @@ export default function LayoutSetupPage() {
       urls[f.id] = f.mapImageUrl || '';
     }
     setMapUrls(urls);
-  };
+  }, [propertyId]);
+
+  useEffect(() => {
+    if (!propertyId) return;
+    loadFloors();
+  }, [propertyId, loadFloors]);
 
   const handleAddFloor = async () => {
     if (!floorLabel.trim() || !propertyId) return;

@@ -19,7 +19,7 @@ interface ActiveIncident {
 }
 
 export default function GuestHomePage() {
-  const { user } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
   const [incidents, setIncidents] = useState<ActiveIncident[]>([]);
   const [verified, setVerified] = useState(false);
@@ -44,6 +44,18 @@ export default function GuestHomePage() {
     });
     return unsub;
   }, [user?.propertyId]);
+
+  if (user && !user.propertyId) {
+    return (
+      <div className="space-y-4">
+        <h1 className="font-semibold">Waiting for a property assignment</h1>
+        <p>Share your user ID with your property administrator, then refresh your access.</p>
+        <code className="block break-all">{user.uid}</code>
+        <Button onClick={async () => { await refreshUser(); navigate('/'); }}>Refresh access</Button>
+        <button className="block" onClick={() => logout()}>Sign out</button>
+      </div>
+    );
+  }
 
   const hasActive = incidents.length > 0;
 

@@ -1,5 +1,5 @@
 import {
-  collection, doc, setDoc, getDoc, updateDoc, getDocs,
+  collection, doc, setDoc, getDoc, getDocFromServer, updateDoc, getDocs,
   query, where, orderBy, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
@@ -285,7 +285,7 @@ function toDate(v: any): Date {
 }
 
 export async function getHandoffSummary(incidentId: string): Promise<HandoffSummary | null> {
-  const snap = await getDoc(doc(db, COLLECTIONS.HANDOFFS, incidentId));
+  const snap = await getDocFromServer(doc(db, COLLECTIONS.HANDOFFS, incidentId));
   if (!snap.exists()) return null;
   const data = snap.data();
   return {

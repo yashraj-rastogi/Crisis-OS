@@ -153,6 +153,7 @@ export interface ResponseAggregates {
 export function subscribeToResponseAggregates(
   incidentId: string,
   callback: (agg: ResponseAggregates) => void,
+  onError?: (error: Error) => void,
 ): Unsubscribe {
   const q = query(
     collection(db, COLLECTIONS.GUEST_RESPONSES),
@@ -188,5 +189,5 @@ export function subscribeToResponseAggregates(
     };
 
     callback(agg);
-  });
+  }, onError);
 }

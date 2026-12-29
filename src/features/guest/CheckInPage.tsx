@@ -67,7 +67,7 @@ export default function CheckInPage() {
         propertyId:  user?.propertyId ?? '',
         guestUid:    firebaseUser.uid,
         guestName:   firebaseUser.displayName ?? user?.displayName ?? 'Guest',
-        roomLabel:   'Unknown',
+        roomLabel:   user?.roomId ?? 'Unknown',
         floorLabel:  'Unknown',
         status:      newStatus,
       });

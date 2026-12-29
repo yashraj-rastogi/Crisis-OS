@@ -281,6 +281,7 @@ export interface AuthUser {
   role: Role;
   orgId?: string;
   propertyId?: string;
+  roomId?: string;
 }
 
 // ============================================================

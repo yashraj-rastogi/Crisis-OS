@@ -68,7 +68,7 @@ export default function HandoffPage() {
           Responder Handoff
         </h1>
         <p className="text-slate-400 text-sm mt-1">
-          Generate and share a secure, real-time read-only view for external responders (fire, medical, police).
+          Share a read-only view with responders assigned to this property. Sign-in is required.
         </p>
       </header>
 
@@ -109,7 +109,7 @@ export default function HandoffPage() {
               </Button>
             </div>
             <p className="text-xs text-slate-500 mt-2">
-              This link provides read-only access to the incident details and live aggregate counts.
+              Responder access ends after 60 minutes or when the incident closes. Regenerate the handoff to renew access at the same URL.
             </p>
           </div>
 

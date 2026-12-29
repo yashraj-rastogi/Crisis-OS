@@ -17,24 +17,36 @@ export default function ResponderViewPage() {
 
   useEffect(() => {
     if (!id) return;
-    
-    getHandoffSummary(id)
-      .then(s => {
-        if (!s) throw new Error('Handoff not found');
-        setSummary(s);
-        setLoading(false);
-      })
-      .catch(e => {
-        console.error(e);
-        setError('Unable to load incident handoff. Link may be invalid or expired.');
-        setLoading(false);
-      });
-
-    const unsubscribe = subscribeToResponseAggregates(id, (agg) => {
-      setLiveAggregates(agg);
-    });
-
-    return () => unsubscribe();
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let unsubscribe: (() => void) | undefined;
+    setLoading(true);
+    setError('');
+    setSummary(null);
+    setLiveAggregates(null);
+    const close = () => {
+      if (disposed) return;
+      unsubscribe?.();
+      setSummary(null);
+      setLiveAggregates(null);
+      setError('Handoff unavailable. Check your connection and ask the manager to verify access.');
+      setLoading(false);
+    };
+    getHandoffSummary(id).then(s => {
+      if (disposed) return;
+      if (!s) return close();
+      const remaining = s.generatedAt.getTime() + 60 * 60 * 1000 - Date.now();
+      if (remaining <= 0) return close();
+      timer = setTimeout(close, remaining);
+      setSummary(s);
+      setLoading(false);
+      unsubscribe = subscribeToResponseAggregates(id, setLiveAggregates, close);
+    }).catch(close);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
   }, [id]);
 
   if (loading) {

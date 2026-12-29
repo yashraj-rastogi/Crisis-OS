@@ -92,6 +92,7 @@ export const COLLECTIONS = {
   PROPERTIES:        'properties',
   FLOORS:            'floors',
   ROOMS:             'rooms',
+  GUEST_ACCESS:      'guestAccess',
   USERS:             'users',
   INCIDENTS:         'incidents',
   GUEST_RESPONSES:   'guestResponses',

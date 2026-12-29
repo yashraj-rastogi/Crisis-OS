@@ -11,9 +11,9 @@ import { ShieldAlert, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function GuestJoinPage() {
-  const { signInAsGuest, firebaseUser } = useAuth();
+  const { signInAsGuest, refreshUser } = useAuth();
   const navigate = useNavigate();
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => new URLSearchParams(window.location.search).get('code')?.trim().toUpperCase() ?? '');
   const [guestName, setGuestName] = useState('');
   const [roomLabel, setRoomLabel] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,12 +23,12 @@ export default function GuestJoinPage() {
     e.preventDefault();
     setError('');
     const code = joinCode.trim().toUpperCase();
-    if (code.length !== 6) { setError('Join code must be 6 characters.'); return; }
+    if (!/^[A-Z0-9]{6}$/.test(code)) { setError('Join code must be 6 characters.'); return; }
     if (!guestName.trim()) { setError('Please enter your name.'); return; }
 
     setLoading(true);
     try {
-      // 1. Validate join code
+      const account = await signInAsGuest();
       const property = await getPropertyByJoinCode(code);
       if (!property) {
         setError('Invalid join code. Please check with hotel staff.');
@@ -36,33 +36,14 @@ export default function GuestJoinPage() {
         return;
       }
 
-      // 2. Sign in anonymously if not already authenticated
-      let uid = firebaseUser?.uid;
-      if (!uid) {
-        await signInAsGuest();
-        // Wait a tick for auth state to propagate
-        await new Promise((r) => setTimeout(r, 500));
-        // Re-read from auth - we'll use the auth module directly
-        const { auth } = await import('@/services/firebase');
-        uid = auth.currentUser?.uid;
-      }
-
-      if (!uid) {
-        setError('Authentication failed. Please try again.');
-        setLoading(false);
-        return;
-      }
-
-      // 3. Create guest profile
-      const { auth } = await import('@/services/firebase');
-      const currentUser = auth.currentUser;
-      if (currentUser) {
-        await createUserProfile(currentUser, 'guest', {
-          propertyId: property.id,
-          displayName: guestName.trim(),
-          roomId: roomLabel.trim() || undefined,
-        });
-      }
+      await createUserProfile(account, 'guest', {
+        propertyId: property.id,
+        orgId: property.orgId,
+        joinCode: code,
+        displayName: guestName.trim(),
+        roomId: roomLabel.trim() || undefined,
+      });
+      await refreshUser();
 
       toast.success(`Welcome, ${guestName.trim()}!`);
       navigate('/guest/home', { replace: true });
@@ -103,8 +84,8 @@ export default function GuestJoinPage() {
                 />
                 <p className="text-xs text-slate-500 mt-1 text-center">Ask hotel staff for the 6-character code</p>
               </div>
-              <Input label="Your Name" placeholder="John Doe" value={guestName} onChange={(e) => setGuestName(e.target.value)} required disabled={loading} />
-              <Input label="Room Number" placeholder="e.g. 204" value={roomLabel} onChange={(e) => setRoomLabel(e.target.value)} hint="Optional — helps staff locate you faster" disabled={loading} />
+              <Input maxLength={80} label="Your Name" placeholder="John Doe" value={guestName} onChange={(e) => setGuestName(e.target.value)} required disabled={loading} />
+              <Input maxLength={32} label="Room Number" placeholder="e.g. 204" value={roomLabel} onChange={(e) => setRoomLabel(e.target.value)} hint="Optional — helps staff locate you faster" disabled={loading} />
               <Button type="submit" loading={loading} className="w-full" size="lg" icon={<ArrowRight className="w-4 h-4" />}>
                 Join Safety Channel
               </Button>

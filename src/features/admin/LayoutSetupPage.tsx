@@ -41,7 +41,7 @@ export default function LayoutSetupPage() {
     const raw = await getFloorsByProperty(propertyId);
     const withRooms: FloorItem[] = [];
     for (const f of raw) {
-      const rooms = await getRoomsByFloor(f.id);
+      const rooms = await getRoomsByFloor(f.id, propertyId);
       const fd = f as unknown as { label: string; order: number; mapImageUrl?: string };
       withRooms.push({
         id: f.id,
@@ -78,7 +78,8 @@ export default function LayoutSetupPage() {
 
   const handleDeleteFloor = async (floorId: string) => {
     if (!confirm('Delete this floor and all its rooms?')) return;
-    await deleteFloor(floorId);
+    if (!propertyId) return;
+    await deleteFloor(floorId, propertyId);
     await loadFloors();
     toast.success('Floor deleted.');
   };

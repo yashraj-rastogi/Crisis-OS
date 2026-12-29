@@ -41,9 +41,9 @@ export async function updateFloorMapImage(floorId: string, mapImageUrl: string) 
   await updateDoc(doc(db, COLLECTIONS.FLOORS, floorId), { mapImageUrl });
 }
 
-export async function deleteFloor(floorId: string) {
+export async function deleteFloor(floorId: string, propertyId: string) {
   // Also delete rooms on this floor
-  const rooms = await getRoomsByFloor(floorId);
+  const rooms = await getRoomsByFloor(floorId, propertyId);
   for (const room of rooms) {
     await deleteDoc(doc(db, COLLECTIONS.ROOMS, room.id));
   }
@@ -58,8 +58,8 @@ export async function addRoom(data: RoomData): Promise<string> {
   return ref.id;
 }
 
-export async function getRoomsByFloor(floorId: string) {
-  const q = query(collection(db, COLLECTIONS.ROOMS), where('floorId', '==', floorId));
+export async function getRoomsByFloor(floorId: string, propertyId: string) {
+  const q = query(collection(db, COLLECTIONS.ROOMS), where('propertyId', '==', propertyId), where('floorId', '==', floorId));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }

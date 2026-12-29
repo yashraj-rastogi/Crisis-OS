@@ -118,8 +118,10 @@ export function AppRouter() {
               </Route>
             </Route>
 
-            {/* Responder — public read-only */}
-            <Route path="/responder/incidents/:id/view" element={<ResponderViewPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['responder','manager','org_admin']} />}>
+              <Route path="/responder" element={<p className="p-6">Open the handoff link shared by your property manager.</p>} />
+              <Route path="/responder/incidents/:id/view" element={<ResponderViewPage />} />
+            </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

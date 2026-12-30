@@ -1,3 +1,4 @@
+import { DemoAccounts, PublicDemo, demoLogin, demoPassword, type DemoRole } from './PublicDemo';
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,6 +14,14 @@ export default function LoginPage() {
   const location = useLocation();
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
 
+  const [demo, setDemo] = useState<DemoRole>();
+  const enterDemo = (role: DemoRole) => {
+    setError('');
+    setEmail('');
+    setPassword('');
+    setDemo(role);
+    window.scrollTo(0, 0);
+  };
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -32,6 +41,14 @@ export default function LoginPage() {
     if (!email.trim() || !password) {
       setError('Email and password are required.');
       return;
+    }
+    const role = demoLogin(email);
+    if (role) {
+      if (password !== demoPassword) return setError('Use the shared password shown with the demo accounts.');
+      return enterDemo(role);
+    }
+    if (email.trim().toLowerCase().endsWith('@crisis.example') || password === demoPassword) {
+      return setError('Choose one of the listed demo accounts.');
     }
     setLoading(true);
     try {
@@ -66,9 +83,11 @@ export default function LoginPage() {
     }
   };
 
+  if (demo) return <PublicDemo initialRole={demo} exit={() => setDemo(undefined)} />;
+
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4 py-8">
+      <div className="w-full max-w-md lg:max-w-4xl">
         {/* Logo / Brand */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary-900/40 border border-primary-800/50 mb-4">
@@ -80,10 +99,12 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {/* Login Card */}
+        <div className="grid lg:grid-cols-2 items-start gap-6">
+        <div>
         <div className="glass-card p-6 sm:p-8">
           <h2 className="text-lg font-semibold text-slate-100 mb-6">Sign in to continue</h2>
 
+          <a href="#demo-accounts" className="block lg:hidden text-cyan-300 mb-4 underline">Try a demo account ↓</a>
           {error && (
             <div className="mb-4">
               <AlertBanner type="danger" dismissible>{error}</AlertBanner>
@@ -154,6 +175,11 @@ export default function LoginPage() {
             Join your property&apos;s safety channel
           </button>
         </p>
+        </div>
+        <div id="demo-accounts">
+          {!loading && !authLoading && !user && <DemoAccounts enter={enterDemo} />}
+        </div>
+        </div>
       </div>
     </div>
   );

@@ -54,6 +54,10 @@ async function drill() {
     return tab;
   }
   try {
+    const demo = await page();
+    await require('./public-demo.cjs')(demo, origin);
+    await demo.close();
+    pages.pop();
     await seed('properties/lodge', { orgId: scope.orgId, name: 'Training Lodge', isActive: true, joinCode: 'ABC234' });
     await seed('guestAccess/ABC234', scope);
     await seed('incidents/drill', { ...scope, type: 'fire', location: { mapValue: { fields: { freeText: { stringValue: 'Drill hall' } } } }, aiOutput: { mapValue: { fields: {

@@ -43,7 +43,7 @@ const StaffUpdatePage = lazy(() => import('@/features/staff/StaffUpdatePage'));
 const GuestJoinPage   = lazy(() => import('@/features/guest/GuestJoinPage'));
 const GuestHomePage   = lazy(() => import('@/features/guest/GuestHomePage'));
 const AlertDetailPage = lazy(() => import('@/features/guest/AlertDetailPage'));
-const CheckInPage     = lazy(() => import('@/features/guest/CheckInPage'));
+import CheckInPage from '@/features/guest/CheckInPage';
 
 // Responder
 const ResponderViewPage = lazy(() => import('@/features/responder/ResponderViewPage'));

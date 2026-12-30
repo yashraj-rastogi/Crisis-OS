@@ -14,9 +14,11 @@ function setup(storage = new Map(), locks) {
     collection: (_db, key) => key,
     doc: (db, key, id) => ({ key: key ?? db, id: id ?? 'event' }),
     serverTimestamp: () => 'server-time',
+    increment: n => n,
     writeBatch: () => {
       const writes = [];
       return {
+        update: (ref, fields) => writes.push([ref, fields]),
         set: (ref, fields) => writes.push([ref, fields]),
         commit: async () => {
           if (backend.denied) throw { code: 'permission-denied' };
@@ -65,7 +67,7 @@ test('failed replay retains latest status and cannot send as a different guest',
   backend.reject = false;
   await Promise.all([service.flushOfflineQueue(), service.flushOfflineQueue()]);
   assert.equal(commits.length, 1);
-  assert.equal(commits[0].length, 2);
+  assert.equal(commits[0].length, 3);
   assert.equal(commits[0][0][1].status, 'unable_to_move');
   assert.equal(commits[0][1][1].type, 'guest_response');
   assert.equal(service.queuedResponse('drill', 'alice'), undefined);

@@ -63,13 +63,13 @@ try {
   await deny(updateDoc(doc(guest, 'users/guest'), { role: 'manager' }));
   await list(rows(admin, 'users', 'propertyId', 'hotel'));
   const path = 'incidents/fire';
-  await setDoc(doc(staff, path), { propertyId: 'hotel', state: 'draft', createdBy: 'staff', createdByRole: 'staff' });
+  await setDoc(doc(staff, path), { propertyId: 'hotel', state: 'draft', aiOutput: {staffChecklist:['Review']}, createdBy: 'staff', createdByRole: 'staff' });
   await deny(read(doc(guest, path)));
   await deny(updateDoc(doc(staff, path), { state: 'active' }));
   const modules = {
     'firebase/firestore': firestore,
     '@/services/firebase': { db: manager },
-    '@/lib/constants': { COLLECTIONS: { INCIDENTS: 'incidents', BROADCASTS: 'broadcasts', TIMELINE: 'timeline' } },
+    '@/lib/constants': { COLLECTIONS: { CHECKLISTS: 'checklists', INCIDENTS: 'incidents', BROADCASTS: 'broadcasts', TIMELINE: 'timeline' } },
   };
   const source = readFileSync('src/services/broadcast.service.ts', 'utf8');
   const service = {};
@@ -83,7 +83,14 @@ try {
     assert.equal((await read(doc(guest, 'guestAlerts/fire'))).data().state, state);
   };
   await deny(updateDoc(doc(manager, path), { state: 'active' }));
+  await updateDoc(doc(manager,path), {draftMessage:{en:'Reviewed',hi:''}, draftRevision:1});
+  await assert.rejects(service.createBroadcast(params), /Draft changed/);
+  params.draftRevision = 1;
   await race('active');
+  const task = doc(staff, 'checklists/fire_staff_0');
+  assert.equal((await read(task)).data().task,'Review');
+  await deny(updateDoc(task,{task:'Replace'}));
+  await updateDoc(task,{isComplete:true,completedAt:serverTimestamp()});
   assert.equal((await read(doc(guest, 'guestAlerts/fire'))).data().messageEn, params.messageEn);
   await deny(read(doc(other, 'guestAlerts/fire')));
   await list(query(rows(manager,'users','propertyId','hotel'),where('role','==','guest')));
@@ -96,6 +103,10 @@ try {
     roomLabel: '204', floorLabel: 'Unknown', status: 'safe', updatedAt: serverTimestamp(), respondedAt: serverTimestamp() };
   await deny(setDoc(ref, { ...response, roomLabel: '101' }));
   const batch = writeBatch(guest);
+  const bump = b => b.update(doc(guest,path), {reportVersion:firestore.increment(1)});
+  const report = data => bump(writeBatch(guest).set(ref,data)).commit();
+  await deny(setDoc(ref,response));
+  bump(batch);
   batch.set(ref, response);
   batch.set(doc(guest, 'timeline/event'), { actorUid: 'guest', actorRole: 'guest', type: 'guest_response',
     incidentId: 'fire', metadata: { status: 'safe', roomLabel: '204' }, timestamp: serverTimestamp(),
@@ -103,10 +114,10 @@ try {
   await batch.commit();
   await deny(updateDoc(ref, { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'guest' }));
   await deny(updateDoc(doc(manager, ref.path), { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'manager' }));
-  await setDoc(ref, { ...response, status: 'need_help' });
+  await report({ ...response, status: 'need_help' });
   await deny(updateDoc(doc(staff, ref.path), { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'staff' }));
   await updateDoc(doc(manager, ref.path), { acknowledgedAt: serverTimestamp(), acknowledgedBy: 'manager' });
-  await setDoc(ref, { ...response, acknowledgedAt: null, acknowledgedBy: null });
+  await report({ ...response, acknowledgedAt: null, acknowledgedBy: null });
   assert.equal((await read(ref)).data().acknowledgedBy, null);
   await setDoc(doc(guest, 'users/guest'), { ...profile, orgId: 'elsewhere', propertyId: 'hostel', joinCode: 'DEF456' });
   await deny(setDoc(ref, response));
@@ -124,7 +135,12 @@ try {
   await read(doc(responder, 'handoffs/fire'));
   await board(responder);
   await deny(updateDoc(doc(responder, path), { state: 'resolved' }));
+  params.closure = {version:2,outstanding:[ref.id],reason:'Transferred'};
+  await assert.rejects(service.publishTransition(params,'resolved'), /Reports changed/);
+  params.closure.version = 3;
   await race('resolved');
+  await deny(updateDoc(task,{isComplete:false,completedAt:null}));
+  await deny(report(response));
   await assert.rejects(service.createBroadcast(params));
   assert.equal((await read(doc(manager, path))).data().state, 'resolved');
   assert.equal((await list(rows(manager, 'broadcasts','incidentId','fire'))).size, 2);

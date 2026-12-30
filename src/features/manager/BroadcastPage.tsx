@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { getIncident } from '@/services/incident.service';
 import { createBroadcast } from '@/services/broadcast.service';
@@ -26,7 +26,7 @@ export default function BroadcastPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate  = useNavigate();
-  const { state: navState } = useLocation();
+
 
   const [incident, setIncident]     = useState<IncidentDoc | null>(null);
   const [scope, setScope]           = useState<BroadcastScope>('all');
@@ -42,20 +42,13 @@ export default function BroadcastPage() {
     getIncident(id)
       .then((inc) => {
         setIncident(inc);
-        // Seed message from AI output first
-        if (inc?.aiOutput) {
-          setMessageEn(inc.aiOutput.guestInstructions.en ?? '');
-          setMessageHi(inc.aiOutput.guestInstructions.hi ?? '');
-        }
-        // Override with manager-edited message if navigated from ReviewIncidentPage
-        if (navState?.overrideMessageEn) {
-          setMessageHi('');
-          setMessageEn(navState.overrideMessageEn as string);
-        }
+        const message = inc?.draftMessage ?? inc?.aiOutput?.guestInstructions;
+        setMessageEn(message?.en ?? '');
+        setMessageHi(message?.hi ?? '');
       })
       .catch(() => setError('Failed to load incident.'))
       .finally(() => setFetching(false));
-  }, [id, navState?.overrideMessageEn]);
+  }, [id]);
 
   const handleSend = async () => {
     if (!messageEn.trim()) { setError('Message cannot be empty.'); return; }
@@ -67,6 +60,7 @@ export default function BroadcastPage() {
         incidentId: incident.id,
         propertyId: incident.propertyId,
         scope,
+        draftRevision: incident.draftRevision,
         messageEn:  messageEn.trim(),
         messageHi:  messageHi.trim() || undefined,
         sentBy:     user.uid,
@@ -75,7 +69,7 @@ export default function BroadcastPage() {
       toast.success('Alert published. Incident is active.');
       navigate(`/manager/incidents/${incident.id}/live`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send broadcast.');
+      setError(err instanceof Error && /changed/.test(err.message) ? err.message : 'Publication unconfirmed. Check the board before retrying.');
     } finally {
       setLoading(false);
     }
@@ -118,7 +112,7 @@ export default function BroadcastPage() {
         </p>
       </div>
 
-      {error && <AlertBanner type="danger" dismissible>{error}</AlertBanner>}
+      {error && <AlertBanner type="danger" dismissible>{error} <button onClick={() => navigate('/manager/incidents/' + incident.id + '/live')}>View incident status</button></AlertBanner>}
 
       {/* Incident summary chip */}
       <div className="glass-card p-4 flex items-center gap-4">
@@ -191,11 +185,11 @@ export default function BroadcastPage() {
             <Textarea
               label="English Message"
               value={messageEn}
-              onChange={(e) => setMessageEn(e.target.value)}
+              onChange={(e) => { setMessageEn(e.target.value); setMessageHi(''); }}
               rows={4}
             />
             <Textarea
-              label="Hindi Message (optional)"
+              label="Hindi Message (optional, cleared after English edits)"
               value={messageHi}
               onChange={(e) => setMessageHi(e.target.value)}
               rows={3}

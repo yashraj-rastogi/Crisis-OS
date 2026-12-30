@@ -8,7 +8,7 @@ import {
   collection,
   doc,
   runTransaction,
-  writeBatch,
+  increment, writeBatch,
   query,
   where,
   onSnapshot,
@@ -113,6 +113,7 @@ async function commitResponse(params: SubmitResponseParams) {
     message: `Guest ${rest.guestName} (${rest.roomLabel}) reported: ${rest.status}`,
     metadata: { status: rest.status, roomLabel: rest.roomLabel },
   });
+  batch.update(doc(db, COLLECTIONS.INCIDENTS, incidentId), { reportVersion: increment(1) });
   await batch.commit();
 }
 

@@ -97,14 +97,24 @@ service cloud.firestore {
         return manager(resource.data.propertyId)
           && ((resource.data.state == 'draft' && d.state == 'active' && event.type == 'manager_approved')
             || (resource.data.state == 'active' && d.state == 'resolved' && event.type == 'incident_resolved'
-              && d.resolvedAt == request.time))
-          && d.diff(resource.data).affectedKeys().hasOnly(['state','broadcastScope','broadcastSentAt','resolvedAt'])
+              && d.resolvedAt == request.time && d.closure.uid == request.auth.uid
+              && d.closure.version == resource.data.get('reportVersion', 0)
+              && d.closure.outstanding is list && d.closure.reason is string && d.closure.reason.matches('.*[^ ].*')))
+          && d.diff(resource.data).affectedKeys().hasOnly(['state','broadcastScope','broadcastSentAt','resolvedAt','closure'])
           && d.broadcastSentAt == request.time && d.broadcastScope == 'all'
           && alert.state == d.state && alert.sentAt == request.time && alert.incidentId == id
           && alert == getAfter(/databases/$(database)/documents/broadcasts/$(key)).data
           && event.timestamp == request.time && event.incidentId == id
           && sent.timestamp == request.time && sent.type == 'broadcast_sent' && sent.incidentId == id;
       }
+      allow update: if anon() && member(resource.data.propertyId) && resource.data.state == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportVersion'])
+        && request.resource.data.reportVersion == resource.data.get('reportVersion', 0) + 1
+        && getAfter(/databases/$(database)/documents/guestResponses/$(id + '_' + request.auth.uid)).data.updatedAt == request.time;
+      allow update: if manager(resource.data.propertyId) && resource.data.state == 'draft'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['draftMessage','draftRevision'])
+        && request.resource.data.draftRevision == resource.data.get('draftRevision', 0) + 1
+        && request.resource.data.draftMessage.en is string && request.resource.data.draftMessage.hi is string;
       allow update: if team(resource.data.propertyId)
         && ((resource.data.state == 'draft' && (manager(resource.data.propertyId) || resource.data.createdBy == request.auth.uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiOutput','aiGeneratedAt']))
@@ -133,6 +143,7 @@ service cloud.firestore {
           && d.get('acknowledgedBy', null) == null && d.get('acknowledgedAt', null) == null
           && d.guestUid == request.auth.uid && id == d.incidentId + '_' + request.auth.uid && d.id == id
           && d.guestName == me().displayName && d.roomLabel == (me().roomId == null ? 'Unknown' : me().roomId)
+          && getAfter(/databases/$(database)/documents/incidents/$(d.incidentId)).data.reportVersion == inc(d.incidentId).get('reportVersion', 0) + 1
           && d.status in ['safe','need_help','unable_to_move'] && d.updatedAt == request.time
           && inc(d.incidentId).propertyId == d.propertyId && inc(d.incidentId).state == 'active';
       }
@@ -167,6 +178,7 @@ service cloud.firestore {
       allow read: if team(inc(resource.data.incidentId).propertyId);
       allow create: if signed() && (request.resource.data.type != 'request_acknowledged' || validAcknowledgement(request.resource.data)) && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole == me().role && request.resource.data.timestamp == request.time
+        && inc(request.resource.data.incidentId).state != 'resolved'
         && (team(inc(request.resource.data.incidentId).propertyId) || guestEvent(request.resource.data))
         && (!(request.resource.data.type in ['broadcast_sent','manager_approved','incident_resolved'])
           || (manager(inc(request.resource.data.incidentId).propertyId)
@@ -180,12 +192,17 @@ service cloud.firestore {
     }
     match /checklists/{id} {
       allow read: if team(inc(resource.data.incidentId).propertyId);
-      allow create: if manager(inc(request.resource.data.incidentId).propertyId);
-      allow update: if team(inc(resource.data.incidentId).propertyId) && request.resource.data.incidentId == resource.data.incidentId;
+      allow create: if manager(inc(request.resource.data.incidentId).propertyId)
+        && inc(request.resource.data.incidentId).state == 'draft'
+        && getAfter(/databases/$(database)/documents/incidents/$(request.resource.data.incidentId)).data.state == 'active';
+      allow update: if team(inc(resource.data.incidentId).propertyId) && inc(resource.data.incidentId).state == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isComplete','completedAt'])
+        && request.resource.data.isComplete is bool
+        && request.resource.data.completedAt == (request.resource.data.isComplete ? request.time : null);
     }
     match /handoffs/{id} {
       allow get: if manager(inc(id).propertyId) || responder(id);
-      allow create, update: if manager(inc(id).propertyId) && request.resource.data.incidentId == id
+      allow create, update: if manager(inc(id).propertyId) && inc(id).state == 'active' && request.resource.data.incidentId == id
         && request.resource.data.propertyId == inc(id).propertyId && request.resource.data.generatedAt == request.time;
     }
   }

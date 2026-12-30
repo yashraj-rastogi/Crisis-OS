@@ -99,6 +99,7 @@ async function drill() {
     await capture(responder, '07', '(Sam Drill)');
     await manager.goto(origin + '/manager/incidents/drill/live');
     await manager.getByText('Resolve Incident',{exact:true}).click();
+    await manager.getByLabel(/Resolution reason/).fill('Drill complete');
     await manager.getByText('Confirm resolution').click();
     await guest.getByText(/Check-ins are closed/).waitFor();
     await capture(guest, '08');

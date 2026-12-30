@@ -29,6 +29,8 @@ export interface CreateIncidentData {
 }
 
 export interface IncidentDoc {
+  draftMessage?: { en: string; hi: string };
+  draftRevision?: number;
   id: string;
   propertyId: string;
   orgId: string;
@@ -81,6 +83,7 @@ export async function getIncident(id: string): Promise<IncidentDoc | null> {
     createdBy: d.createdBy,
     createdByRole: d.createdByRole,
     createdAt: (d.createdAt as Timestamp)?.toDate?.() ?? new Date(),
+    draftMessage: d.draftMessage, draftRevision: d.draftRevision,
     resolvedAt: d.resolvedAt ? (d.resolvedAt as Timestamp).toDate() : undefined,
   };
 }
@@ -106,7 +109,8 @@ export async function listIncidentsByProperty(propertyId: string): Promise<Incid
       createdBy: d.createdBy,
       createdByRole: d.createdByRole,
       createdAt: (d.createdAt as Timestamp)?.toDate?.() ?? new Date(),
-      resolvedAt: d.resolvedAt ? (d.resolvedAt as Timestamp).toDate() : undefined,
+      draftMessage: d.draftMessage, draftRevision: d.draftRevision,
+    resolvedAt: d.resolvedAt ? (d.resolvedAt as Timestamp).toDate() : undefined,
     };
   });
 }
@@ -126,8 +130,9 @@ export async function resolveIncident(
   propertyId: string,
   userId: string,
   userRole: Role,
+  closure: { reason: string; outstanding: string[]; version: number },
 ) {
-  await publishTransition({
+  await publishTransition({ closure,
     incidentId, propertyId, scope: 'all',
     messageEn: 'Management marked this incident resolved.',
     messageHi: 'प्रबंधन ने इस घटना को समाप्त घोषित किया है।',
@@ -188,7 +193,7 @@ export async function generateHandoffSummary(
     id: incidentId,
     incidentId,
     propertyId: inc.propertyId,
-    summary: inc.aiOutput?.summary || inc.details,
+    summary: (await getDocFromServer(doc(db, 'guestAlerts', incidentId))).data()?.messageEn || 'No published message',
     severity: inc.aiOutput?.severity || 'medium',
     affectedZones,
     unresolvedCritical,

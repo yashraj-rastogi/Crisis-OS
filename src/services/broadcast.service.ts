@@ -23,6 +23,8 @@ import type { BroadcastMessage, BroadcastScope, Role } from '@/lib/types';
 export interface CreateBroadcastParams {
   incidentId: string;
   propertyId: string;
+  draftRevision?: number;
+  closure?: { reason: string; outstanding: string[]; version: number };
   scope: BroadcastScope;
   messageEn: string;
   messageHi?: string;
@@ -50,6 +52,21 @@ export async function publishTransition(params: CreateBroadcastParams, state: 'a
     if (!current || current.propertyId !== propertyId || current.state !== previous) {
       throw Error('Incident state changed. Refresh before continuing.');
     }
+    if (state === 'active') {
+      if ((params.draftRevision ?? 0) !== (current.draftRevision ?? 0))
+        throw Error('Draft changed. Reopen the draft before publishing.');
+      const tasks: unknown = current.aiOutput?.staffChecklist;
+      if (Array.isArray(tasks)) tasks.forEach((task, index) => {
+        if (typeof task !== 'string' || !task.trim()) return;
+        const id = incidentId + '_staff_' + index;
+        tx.set(doc(db, COLLECTIONS.CHECKLISTS, id), {
+          id, incidentId, task, assignedTo: 'staff', isComplete: false,
+          isBlocked: false, createdAt: serverTimestamp(),
+        });
+      });
+    } else if (!params.closure?.reason.trim() || params.closure.version !== (current.reportVersion ?? 0)) {
+      throw Error('Reports changed. Review again before resolving.');
+    }
     const message = {
       incidentId, propertyId, scope, sentBy, state, type: current.type ?? 'other',
       floorId: current.location?.floorId ?? null, sentAt: serverTimestamp(),
@@ -57,7 +74,7 @@ export async function publishTransition(params: CreateBroadcastParams, state: 'a
     };
     tx.update(ref, {
       state, broadcastSentAt: serverTimestamp(), broadcastScope: scope,
-      ...(state === 'resolved' ? { resolvedAt: serverTimestamp() } : {}),
+      ...(state === 'resolved' ? { resolvedAt: serverTimestamp(), closure: { ...params.closure, uid: sentBy } } : {}),
     });
     tx.set(doc(db, COLLECTIONS.BROADCASTS, key), message);
     tx.set(doc(db, 'guestAlerts', incidentId), message);

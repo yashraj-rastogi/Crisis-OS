@@ -1,3 +1,5 @@
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '@/services/firebase';
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { getHandoffSummary } from '@/services/incident.service';
@@ -26,13 +28,22 @@ export default function ResponderViewPage() {
     setLiveAggregates(null);
     const close = () => {
       if (disposed) return;
+      disposed = true;
       unsubscribe?.();
       setSummary(null);
       setLiveAggregates(null);
       setError('Handoff unavailable. Check your connection and ask the manager to verify access.');
       setLoading(false);
     };
-    getHandoffSummary(id).then(s => {
+    window.addEventListener('offline', close);
+    let opened = false;
+    const stop = onSnapshot(doc(db, 'guestAlerts', id), { includeMetadataChanges: true }, snap => {
+      if (disposed) return;
+      if (snap.metadata.fromCache) { if (opened || !navigator.onLine) close(); return; }
+      if (snap.data()?.state !== 'active') return close();
+      if (opened) return;
+      opened = true;
+      getHandoffSummary(id).then(s => {
       if (disposed) return;
       if (!s) return close();
       const remaining = s.generatedAt.getTime() + 60 * 60 * 1000 - Date.now();
@@ -41,9 +52,12 @@ export default function ResponderViewPage() {
       setSummary(s);
       setLoading(false);
       unsubscribe = subscribeToResponseAggregates(id, setLiveAggregates, close);
-    }).catch(close);
+      }).catch(close);
+    }, close);
     return () => {
       disposed = true;
+      window.removeEventListener('offline', close);
+      stop();
       clearTimeout(timer);
       unsubscribe?.();
     };
@@ -177,7 +191,7 @@ export default function ResponderViewPage() {
                 <div key={g.id} className="p-4 flex items-center justify-between hover:bg-slate-800/30 transition-colors">
                   <div>
                     <div className="font-medium text-slate-200 flex items-center gap-2">
-                      {g.roomLabel}
+                      {g.roomLabel === 'Unknown' ? 'Room unknown' : g.roomLabel} {g.note && ' · ' + g.note}
                       <span className="text-xs text-slate-500 font-normal">({g.guestName})</span>
                     </div>
                     <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
@@ -189,7 +203,7 @@ export default function ResponderViewPage() {
                     <div className={`text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full inline-block ${
                       g.status === 'unable_to_move' ? 'bg-red-900/30 text-red-400' : 'bg-amber-900/30 text-amber-400'
                     }`}>
-                      {g.status.replace('_', ' ')}
+                      {g.status.replace(/_/g, ' ')}
                     </div>
                     {g.note && (
                       <div className="text-xs text-slate-400 mt-2 max-w-[200px] truncate" title={g.note}>

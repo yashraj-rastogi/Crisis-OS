@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { runTransaction, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS, SEVERITY_COLORS, SEVERITY_LABELS, INCIDENT_TYPE_LABELS } from '@/lib/constants';
 import { getIncident } from '@/services/incident.service';
@@ -29,6 +29,10 @@ export default function ReviewIncidentPage() {
   const [incident, setIncident]           = useState<IncidentDoc | null>(null);
   const [aiOutput, setAiOutput]           = useState<AIStructuredOutput | null>(null);
   const [aiLoading, setAiLoading]         = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [hi, setHi] = useState('');
+  const [saving, setSaving] = useState(false);
   const [editingMessage, setEditingMessage] = useState(false);
   const [editedMessage, setEditedMessage] = useState('');
   const [fetching, setFetching]           = useState(true);
@@ -50,7 +54,12 @@ export default function ReviewIncidentPage() {
       const data = snap.data();
       if (data.aiOutput) {
         setAiOutput(data.aiOutput as AIStructuredOutput);
-        setEditedMessage(data.aiOutput.guestInstructions.en);
+        if (!dirty) {
+          const message = data.draftMessage ?? data.aiOutput.guestInstructions;
+          setEditedMessage(message.en);
+          setHi(message.hi ?? '');
+          setRevision(data.draftRevision ?? 0);
+        }
         setAiLoading(false);
       }
     });
@@ -58,18 +67,23 @@ export default function ReviewIncidentPage() {
     // Timeout fallback — if no AI in 15s, stop waiting
     const timeout = setTimeout(() => setAiLoading(false), 15_000);
     return () => { unsub(); clearTimeout(timeout); };
-  }, [id]);
+  }, [id, dirty]);
 
-  const handleProceed = () => {
-    if (!id) return;
-    if (aiOutput && editingMessage && editedMessage !== aiOutput.guestInstructions.en) {
-      // If they edited the message, store it on the session (passed via navigate state)
-      navigate(`/manager/incidents/${id}/broadcast`, {
-        state: { overrideMessageEn: editedMessage },
+  const save = async (proceed: boolean) => {
+    if (!id || saving) return;
+    if (aiOutput && !editedMessage.trim()) return setEditingMessage(true);
+    setSaving(true);
+    try {
+      if (aiOutput) await runTransaction(db, async tx => {
+        const ref = doc(db, COLLECTIONS.INCIDENTS, id);
+        const current = (await tx.get(ref)).data();
+        if (current?.state !== 'draft' || (current.draftRevision ?? 0) !== revision) throw Error();
+        tx.update(ref, { draftRevision: revision + 1, draftMessage: { en: editedMessage.trim(), hi: hi.trim() } });
       });
-    } else {
-      navigate(`/manager/incidents/${id}/broadcast`);
-    }
+      navigate(proceed ? '/manager/incidents/' + id + '/broadcast' : '/manager/dashboard');
+    } catch {
+      setError('Could not save. Reconnect and reopen the latest draft before continuing.');
+    } finally { setSaving(false); }
   };
 
   if (fetching) {
@@ -139,6 +153,9 @@ export default function ReviewIncidentPage() {
             <p className="text-sm text-slate-200 leading-relaxed">{aiOutput.summary}</p>
           </div>
 
+          {editingMessage && <label>Hindi translation (optional, cleared after English edits)
+            <textarea className="block w-full bg-slate-900" value={hi} onChange={e => { setDirty(true); setHi(e.target.value); }} />
+          </label>}
           {/* Guest Message */}
           <div className="glass-card p-5">
             <div className="flex items-center justify-between mb-3">
@@ -154,7 +171,7 @@ export default function ReviewIncidentPage() {
             {editingMessage ? (
               <Textarea
                 value={editedMessage}
-                onChange={(e) => setEditedMessage(e.target.value)}
+                onChange={(e) => { setDirty(true); setEditedMessage(e.target.value); setHi(''); }}
                 rows={4}
               />
             ) : (
@@ -163,10 +180,10 @@ export default function ReviewIncidentPage() {
                   <p className="text-xs text-slate-500 mb-1">🇬🇧 English</p>
                   <p className="text-sm text-white">{editedMessage}</p>
                 </div>
-                {aiOutput.guestInstructions.hi && (
+                {hi && (
                   <div className="bg-slate-800/70 rounded-lg p-3 border border-slate-700">
                     <p className="text-xs text-slate-500 mb-1">🇮🇳 Hindi</p>
-                    <p className="text-sm text-white">{aiOutput.guestInstructions.hi}</p>
+                    <p className="text-sm text-white">{hi}</p>
                   </div>
                 )}
               </div>
@@ -226,13 +243,13 @@ export default function ReviewIncidentPage() {
 
       {/* CTAs */}
       <div className="flex gap-3 pb-6">
-        <Button variant="outline" className="flex-1" onClick={() => navigate('/manager/dashboard')}>
+        <Button variant="outline" className="flex-1" disabled={saving || !aiOutput} onClick={() => save(false)}>
           Save as Draft
         </Button>
         <Button
           className="flex-1"
           size="lg"
-          onClick={handleProceed}
+          disabled={saving} onClick={() => save(true)}
           icon={<ArrowRight className="w-4 h-4" />}
         >
           Approve & Broadcast

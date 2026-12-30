@@ -21,7 +21,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider } from '@/services/firebase';
 import type { AuthUser, Role } from '@/lib/types';
 import { ensureUserProfile } from '@/services/auth.service';
@@ -75,13 +75,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (account) => {
+    let stop: (() => void) | undefined;
+    const key = 'crisis-guest-session';
+    const unsubscribe = onAuthStateChanged(auth, account => {
+      stop?.();
+      revision.current = null;
       setFirebaseUser(account);
       setUser(null);
-      setLoading(true);
-      void refreshUser().catch(err => console.warn('Profile unavailable', err));
+      setLoading(!!account);
+      if (!account?.isAnonymous) sessionStorage.removeItem(key);
+      if (!account) return;
+      if (account.isAnonymous && !navigator.onLine) {
+        try {
+          const cached = JSON.parse(sessionStorage.getItem(key) || 'null');
+          if (cached?.uid === account.uid && cached.role === 'guest') {
+            setUser(cached);
+            setLoading(false);
+          }
+        } catch { sessionStorage.removeItem(key); }
+      }
+      let initializing = !account.isAnonymous;
+      if (initializing) void refreshUser().catch(() => {
+        if (auth.currentUser === account) setLoading(false);
+      }).finally(() => { initializing = false; });
+      stop = onSnapshot(doc(db, COLLECTIONS.USERS, account.uid), {includeMetadataChanges:true}, snap => {
+        if (auth.currentUser !== account || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+        const data = snap.data();
+        if (!data && initializing) return;
+        const profile = data ? {
+          uid: account.uid, email: account.email ?? '', role: data.role,
+          displayName: account.displayName ?? data.displayName ?? 'User',
+          propertyId: data.propertyId, orgId: data.orgId, roomId: data.roomId,
+        } : null;
+        if (account.isAnonymous && profile?.role === 'guest') sessionStorage.setItem(key, JSON.stringify(profile));
+        else sessionStorage.removeItem(key);
+        setUser(profile);
+        setLoading(false);
+      }, () => { setUser(null); setLoading(false); sessionStorage.removeItem(key); });
     });
-    return () => { revision.current = null; unsubscribe(); };
+    return () => { revision.current = null; stop?.(); unsubscribe(); };
   }, [refreshUser]);
 
   const signInWithEmail = async (email: string, password: string) => {

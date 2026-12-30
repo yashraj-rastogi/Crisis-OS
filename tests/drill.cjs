@@ -41,7 +41,7 @@ async function drill() {
   }
   const scope = { orgId: 'training', propertyId: 'lodge' };
   async function signIn(role, path) {
-    const email = role + '@example.test', password = randomUUID();
+    const email = role + randomUUID() + '@example.test', password = randomUUID();
     const { localId: uid } = await post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-only',
       { email, password, returnSecureToken: true });
     await seed('users/' + uid, { ...scope, uid, role, email, displayName: role });
@@ -56,7 +56,10 @@ async function drill() {
   try {
     await seed('properties/lodge', { orgId: scope.orgId, name: 'Training Lodge', isActive: true, joinCode: 'ABC234' });
     await seed('guestAccess/ABC234', scope);
-    await seed('incidents/drill', { ...scope, type: 'fire', location: { mapValue: { fields: { freeText: { stringValue: 'Drill hall' } } } }, state: 'draft', details: 'Training only', createdBy: 'trainer', createdByRole: 'staff' });
+    await seed('incidents/drill', { ...scope, type: 'fire', location: { mapValue: { fields: { freeText: { stringValue: 'Drill hall' } } } }, aiOutput: { mapValue: { fields: {
+      staffChecklist: { arrayValue: { values: Array.from({length:5}, (_,i) => ({stringValue:'Drill task ' + i})) } },
+      guestInstructions: { mapValue: { fields: { en: {stringValue:'Draft'} } } },
+    } } }, state: 'draft', details: 'Training only', createdBy: 'trainer', createdByRole: 'staff' });
     const guest = await page();
     await guest.goto(origin + '/guest/join?code=ABC234');
     await guest.getByPlaceholder('John Doe').fill('Sam Drill');
@@ -73,10 +76,19 @@ async function drill() {
     await manager.locator('textarea').first().fill(message);
     await manager.getByText('Publish property alert').click();
     await guest.getByText(message).waitFor();
+    const staff = await Promise.all([1,2].map(() => signIn('staff','/staff/incidents/drill/checklist')));
+    await Promise.all(staff.map(tab => tab.getByText('0 of 5 tasks complete').waitFor()));
+    await staff[0].getByText('Drill task 0').click();
+    await staff[1].getByText('1 of 5 tasks complete').waitFor();
+    await Promise.all(staff.map(tab => tab.reload()));
+    await Promise.all(staff.map(tab => tab.getByText('1 of 5 tasks complete').waitFor()));
+    await staff[1].goto(origin + '/staff/incidents/drill/update');
+    await staff[1].locator('textarea').fill('Draft staff update');
     await capture(guest, '02');
     await guest.getByText(message).click();
     await guest.getByText("I'm Safe", {exact:true}).click();
     await guest.getByRole('heading', { name: 'Status recorded by the server' }).waitFor();
+    await guest.getByLabel('Current location (optional)').fill('Training lobby');
     await guest.context().setOffline(true);
     await guest.getByText('I Need Help', {exact:true}).click();
     await guest.getByRole('heading', { name: /Delivery pending/ }).waitFor();
@@ -96,12 +108,18 @@ async function drill() {
     const responder = await signIn('responder', '/responder/incidents/drill/view');
     await responder.getByText('(Sam Drill)').waitFor();
     assert.match(await responder.locator('body').innerText(), /204/);
+    await responder.getByText(/Training lobby/).first().waitFor();
     await capture(responder, '07', '(Sam Drill)');
     await manager.goto(origin + '/manager/incidents/drill/live');
     await manager.getByText('Resolve Incident',{exact:true}).click();
+    await manager.getByLabel(/Resolution reason/).fill('Drill complete');
     await manager.getByText('Confirm resolution').click();
     await guest.getByText(/Check-ins are closed/).waitFor();
     await capture(guest, '08');
+    await responder.getByText('Access Denied').waitFor({timeout: 2000});
+    assert.equal(await responder.getByText('(Sam Drill)').count(), 0);
+    assert.ok(await staff[0].getByRole('button',{name:'Drill task 0'}).isDisabled());
+    assert.ok(await staff[1].getByRole('button',{name:'Submit Update'}).isDisabled());
     await responder.reload();
     await responder.getByText('Access Denied').waitFor();
     await capture(responder, '09');

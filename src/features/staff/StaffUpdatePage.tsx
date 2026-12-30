@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS } from '@/lib/constants';
 import { Textarea } from '@/components/ui/Textarea';
@@ -19,10 +19,16 @@ export default function StaffUpdatePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError]   = useState('');
 
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    if (id) return onSnapshot(doc(db, COLLECTIONS.INCIDENTS, id), {includeMetadataChanges:true},
+      snap => setActive(!snap.metadata.fromCache && snap.data()?.state === 'active'), () => setActive(false));
+  }, [id]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!note.trim()) { setError('Please enter an update.'); return; }
-    if (!id || !user) return;
+    if (!id || !user || !active) return;
     setError('');
     setLoading(true);
     try {
@@ -61,6 +67,7 @@ export default function StaffUpdatePage() {
 
       {error && <AlertBanner type="danger" dismissible>{error}</AlertBanner>}
 
+      {!active && <p role="status">Updates require a verified active incident.</p>}
       <form onSubmit={handleSubmit} className="glass-card p-5 space-y-4">
         <Textarea
           label="What's the current situation?"
@@ -69,9 +76,10 @@ export default function StaffUpdatePage() {
           onChange={(e) => setNote(e.target.value)}
           rows={6}
           required
-          disabled={loading}
+          disabled={loading || !active}
         />
         <Button
+          disabled={!active}
           type="submit"
           loading={loading}
           className="w-full"

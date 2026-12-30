@@ -11,7 +11,7 @@ import { ShieldAlert, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function GuestJoinPage() {
-  const { signInAsGuest, refreshUser } = useAuth();
+  const { signInAsGuest, refreshUser, firebaseUser, logout } = useAuth();
   const navigate = useNavigate();
   const [joinCode, setJoinCode] = useState(() => new URLSearchParams(window.location.search).get('code')?.trim().toUpperCase() ?? '');
   const [guestName, setGuestName] = useState('');
@@ -69,6 +69,7 @@ export default function GuestJoinPage() {
         <Card>
           <CardContent>
             {error && <AlertBanner type="danger" dismissible className="mb-4">{error}</AlertBanner>}
+            {firebaseUser && !firebaseUser.isAnonymous && <button className="p-3 underline" onClick={logout}>Sign out to join as a guest</button>}
             <form onSubmit={handleJoin} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1.5">Join Code</label>

@@ -1,8 +1,11 @@
-import { collection, doc, writeBatch } from 'firebase/firestore';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { initializeAuth, connectAuthEmulator, signInAnonymously, inMemoryPersistence } from 'firebase/auth';
+import { collection, doc, writeBatch, getFirestore, connectFirestoreEmulator, getDocFromServer, setDoc, terminate } from 'firebase/firestore';
+import { commitResponse } from './guestResponse.service';
 import { db } from './firebase';
 import { COLLECTIONS } from '@/lib/constants';
 import { generateJoinCode } from '@/lib/utils';
-import type { Property, Floor, Room } from '@/lib/types';
+import type { Role, Property, Floor, Room } from '@/lib/types';
 
 /**
  * Seeds a dummy property with floors and rooms for demonstration purposes.
@@ -86,55 +89,41 @@ export async function seedDemoProperty(orgId: string) {
  * @param propertyId 
  */
 export async function simulateGuestResponses(incidentId: string, propertyId: string) {
-  const batch = writeBatch(db);
-  
+  if (!drillEnabled) throw Error('Local emulator required');
+  const property = (await getDocFromServer(doc(db, 'properties', propertyId))).data();
+  const incident = (await getDocFromServer(doc(db, 'incidents', incidentId))).data();
+  if (!property || incident?.propertyId !== propertyId || incident?.state !== 'active') throw Error('Active drill required');
   const dummyResponses = [
     { guestName: 'Alice Smith', roomLabel: '101', floorLabel: 'Floor 1', status: 'safe', note: '' },
     { guestName: 'Bob Johnson', roomLabel: '102', floorLabel: 'Floor 1', status: 'need_help', note: 'Smoke in hallway' },
     { guestName: 'Charlie Davis', roomLabel: '103', floorLabel: 'Floor 1', status: 'safe', note: '' },
     { guestName: 'Diana Prince', roomLabel: '201', floorLabel: 'Floor 2', status: 'unable_to_move', note: 'Twisted ankle' },
     { guestName: 'Evan Wright', roomLabel: '202', floorLabel: 'Floor 2', status: 'pending', note: '' },
-  ];
+  ] as const;
 
-  const aggregates = {
-    total: 5,
-    safe: 2,
-    needHelp: 1,
-    unableToMove: 1,
-    pending: 1,
-  };
-
-  dummyResponses.forEach((r, i) => {
-    const ref = doc(collection(db, COLLECTIONS.GUEST_RESPONSES));
-    batch.set(ref, {
-      id: ref.id,
-      incidentId,
-      propertyId,
-      guestUid: `dummy_guest_${i}_${Date.now()}`,
-      guestName: r.guestName,
-      roomLabel: r.roomLabel,
-      floorLabel: r.floorLabel,
-      status: r.status,
-      note: r.note,
-      respondedAt: new Date(),
-      updatedAt: new Date(),
-    });
-  });
-
-  const aggRef = doc(db, COLLECTIONS.AGGREGATES, incidentId);
-  batch.set(aggRef, {
-    incidentId,
-    total: aggregates.total,
-    safe: aggregates.safe,
-    needHelp: aggregates.needHelp,
-    unableToMove: aggregates.unableToMove,
-    pending: aggregates.pending,
-    lastUpdated: new Date()
-  });
-
-  await batch.commit();
-  console.log(`✅ Seeded ${dummyResponses.length} dummy guest responses for incident ${incidentId}`);
+  // Give each simulated guest a separate, memory-only anonymous session.
+  for (const row of dummyResponses) {
+    const app = initializeApp(db.app.options, crypto.randomUUID());
+    const guest = initializeAuth(app, { persistence: inMemoryPersistence });
+    connectAuthEmulator(guest, 'http://127.0.0.1:9099', {disableWarnings:true});
+    const client = getFirestore(app);
+    connectFirestoreEmulator(client, '127.0.0.1', 8080);
+    try {
+      const { user } = await signInAnonymously(guest);
+      await setDoc(doc(client, 'users', user.uid), {
+        uid:user.uid, role:'guest', email:'', displayName:row.guestName, roomId:row.roomLabel,
+        orgId:property.orgId, propertyId, joinCode:property.joinCode,
+      });
+      if (row.status !== 'pending') await commitResponse({ ...row, guestUid:user.uid, incidentId, propertyId }, client);
+    } finally {
+      await terminate(client);
+      await deleteApp(app);
+    }
+  }
 }
+
+export const drillEnabled = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true'
+  && db.app.options.projectId === 'demo-crisis';
 
 import { createIncident } from './incident.service';
 import { structureIncident } from './ai.service';
@@ -142,7 +131,8 @@ import { structureIncident } from './ai.service';
 /**
  * Simulates an IoT smoke detector triggering an incident automatically.
  */
-export async function triggerMockSensorIncident(propertyId: string, orgId: string, actorUid: string, actorRole: string) {
+export async function triggerMockSensorIncident(propertyId: string, orgId: string, actorUid: string, actorRole: Role) {
+  if (!drillEnabled) throw Error('Local emulator required');
   const details = "AUTOMATED ALERT: Smoke detected by IoT Sensor #SD-402 in Main Kitchen. Rapid temperature rise detected.";
   
   const incidentId = await createIncident({
@@ -151,8 +141,8 @@ export async function triggerMockSensorIncident(propertyId: string, orgId: strin
     type: 'fire',
     location: { freeText: 'Main Kitchen' },
     details,
-    createdBy: 'system_iot',
-    createdByRole: 'org_admin',
+    createdBy: actorUid,
+    createdByRole: actorRole,
   });
 
   // AI Structure in background
@@ -162,7 +152,7 @@ export async function triggerMockSensorIncident(propertyId: string, orgId: strin
     location: 'Main Kitchen',
     details,
     actorUid,
-    actorRole: actorRole as any,
+    actorRole,
   }).catch(console.error);
 
   console.log(`✅ Triggered mock sensor incident ${incidentId}`);

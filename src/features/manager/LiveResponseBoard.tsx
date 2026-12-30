@@ -1,7 +1,7 @@
 import { summarizeRoster } from '@/services/roster';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { collection, query, where, doc, onSnapshot, Timestamp } from 'firebase/firestore';
+import { getDocFromServer, getDocsFromServer, collection, query, where, doc, onSnapshot, Timestamp } from 'firebase/firestore';
 import { useAuth } from '@/contexts/AuthContext';
 import { resolveIncident } from '@/services/incident.service';
 import { acknowledgeResponse, subscribeToResponseAggregates } from '@/services/guestResponse.service';
@@ -146,16 +146,41 @@ export default function LiveResponseBoard() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError]           = useState('');
 
+  const [reason, setReason] = useState('');
+  const [review, setReview] = useState<{version: number; cases: GuestResponse[]}>();
+  const beginReview = async () => {
+    if (!id || resolving) return;
+    setResolving(true);
+    setReason('');
+    setError('');
+    try {
+      const latest = await getDocFromServer(doc(db, COLLECTIONS.INCIDENTS, id));
+      const reports = await getDocsFromServer(query(collection(db, COLLECTIONS.GUEST_RESPONSES), where('incidentId', '==', id)));
+      const cases = reports.docs.map(row => ({ ...row.data(), id: row.id, updatedAt: row.data().updatedAt.toDate() } as GuestResponse)).filter(row => row.status !== 'safe');
+      setReview({version: latest.data()?.reportVersion ?? 0, cases});
+      setShowConfirm(true);
+    } catch {
+      setError('Cannot verify guest reports. Reconnect and try again.');
+    } finally {
+      setResolving(false);
+    }
+  };
+
   const handleResolve = async () => {
     if (!id || !incident || !user) return;
     setResolving(true);
     setError('');
     try {
-      await resolveIncident(id, incident.propertyId, user.uid, user.role);
+      if (!review || !reason.trim()) throw Error('Review required.');
+      await resolveIncident(id, incident.propertyId, user.uid, user.role, {
+        reason: reason.trim(), version: review.version, outstanding: review.cases.map(row => row.id),
+      });
       toast.success('Resolution published in the app.');
       navigate('/manager/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to resolve incident.');
+      setShowConfirm(false);
+      setError(err instanceof Error && /changed/.test(err.message)
+        ? err.message : 'Resolution unconfirmed. Reconnect and check the incident status.');
       setResolving(false);
     }
   };
@@ -246,7 +271,8 @@ export default function LiveResponseBoard() {
               size="sm"
               variant="outline"
               className="border-green-800 text-green-400 hover:bg-green-900/30 hover:text-green-300"
-              onClick={() => setShowConfirm(true)}
+              loading={resolving}
+              onClick={beginReview}
             >
               Resolve Incident
             </Button>
@@ -267,11 +293,15 @@ export default function LiveResponseBoard() {
           <div className="flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-semibold text-white">Are you sure you want to resolve this incident?</p>
+              <p className="text-sm font-semibold text-white">Outstanding requests ({review?.cases.length})</p>
+              {review?.cases.map(row => <p key={row.id}>{row.guestName} · {row.roomLabel} {row.note} · {row.status.replace(/_/g,' ')} · {row.acknowledgedBy ? 'Acknowledged' : 'Unacknowledged'} · {row.updatedAt.toLocaleString()}</p>)}
+              <label>Resolution reason or transfer of care ({user?.displayName})
+                <textarea maxLength={1000} className="block w-full bg-slate-900 text-white" value={reason} onChange={e => setReason(e.target.value)} />
+              </label>
               <p className="text-xs text-slate-300 mt-1">This closes the incident and publishes a resolution notice in the app.</p>
               <div className="flex gap-3 mt-4">
                 <Button size="sm" variant="outline" onClick={() => setShowConfirm(false)} disabled={resolving}>Cancel</Button>
-                <Button size="sm" onClick={handleResolve} loading={resolving} className="bg-green-600 hover:bg-green-500 text-white border-green-500">Confirm resolution</Button>
+                <Button size="sm" disabled={!reason.trim()} onClick={handleResolve} loading={resolving} className="bg-green-600 hover:bg-green-500 text-white border-green-500">Confirm resolution</Button>
               </div>
             </div>
           </div>
@@ -321,7 +351,7 @@ export default function LiveResponseBoard() {
                 <div key={r.id} className="flex items-center justify-between bg-slate-800/60 rounded-lg px-3 py-2">
                   <div>
                     <p className="text-sm font-medium text-white">{r.guestName}</p>
-                    <p className="text-xs text-slate-400">Room {r.roomLabel} · Floor {r.floorLabel}</p>
+                    <p className="text-xs text-slate-400">Room {r.roomLabel} · {r.note || (r.floorLabel === 'Unknown' ? 'Location unconfirmed' : 'Floor ' + r.floorLabel)}</p>
                     {verified && r.acknowledgedBy ? <p className="text-xs text-green-300">Acknowledged</p>
                       : incident.state === 'active' && user && (
                         <Button size="sm" disabled={!verified} onClick={async () => {
@@ -353,7 +383,7 @@ export default function LiveResponseBoard() {
               <div key={r.id} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-800/30 transition-colors">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white truncate">{r.guestName}</p>
-                  <p className="text-xs text-slate-400">Room {r.roomLabel} · Floor {r.floorLabel}</p>
+                  <p className="text-xs text-slate-400">Room {r.roomLabel} · {r.note || (r.floorLabel === 'Unknown' ? 'Location unconfirmed' : 'Floor ' + r.floorLabel)}</p>
                 </div>
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${GUEST_STATUS_COLORS[r.status]}`}>
                   {GUEST_STATUS_LABELS[r.status]}

@@ -107,11 +107,11 @@ export default function GuestAccessPage() {
             <div>
               <p className="text-xs text-slate-500 uppercase tracking-wide mb-2">Property Join Code</p>
               <div className="flex items-center justify-center gap-3">
-                <span className="text-4xl font-mono font-bold tracking-[0.4em] text-primary-400 bg-slate-800/50 px-8 py-4 rounded-2xl border border-slate-700">
+                <span className="text-xl sm:text-4xl font-mono font-bold tracking-widest text-primary-400 bg-slate-800/50 px-2 sm:px-8 py-4 rounded-2xl border border-slate-700">
                   {joinCode || '------'}
                 </span>
                 {joinCode && (
-                  <button onClick={copyCode} className="p-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors">
+                  <button aria-label="Copy join code" onClick={copyCode} className="p-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors">
                     {copied ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
                   </button>
                 )}
@@ -129,7 +129,7 @@ export default function GuestAccessPage() {
                     className="w-48 h-48 rounded-lg"
                   />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   <Button
                     size="sm"
                     variant="outline"

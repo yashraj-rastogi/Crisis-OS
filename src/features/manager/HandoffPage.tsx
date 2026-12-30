@@ -93,11 +93,11 @@ export default function HandoffPage() {
           <div className="glass-card p-6">
             <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wide mb-4">Secure Responder Link</h3>
             <div className="flex gap-2">
-              <input
+              <input aria-label="Responder handoff link"
                 type="text"
                 readOnly
                 value={summary.responderLink}
-                className="input-field flex-1 text-sm bg-slate-950/50 text-slate-300 font-mono"
+                className="input-field min-w-0 flex-1 text-sm bg-slate-950/50 text-slate-300 font-mono"
               />
               <Button
                 variant="outline"
@@ -138,18 +138,18 @@ export default function HandoffPage() {
                  <div className="text-xl font-bold text-green-400">{summary.safeCount}</div>
                </div>
                <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800">
-                 <div className="text-xs text-slate-500 mb-1">At Risk</div>
+                 <div className="text-xs text-slate-500 mb-1">Requesting help</div>
                  <div className="text-xl font-bold text-red-400">{summary.helpCount + summary.unableCount}</div>
                </div>
                <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800">
-                 <div className="text-xs text-slate-500 mb-1">Unresolved</div>
-                 <div className="text-xl font-bold text-amber-400">{summary.unresolvedCritical.length}</div>
+                 <div className="text-xs text-slate-500 mb-1">Awaiting check-in</div>
+                 <div className="text-xl font-bold text-amber-400">{summary.pendingCount ?? "—"}</div>
                </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <div className="text-xs text-slate-500 mb-1">Situation Summary</div>
+                <div className="text-xs text-slate-500 mb-1">Published property message</div>
                 <p className="text-sm text-slate-300">{summary.summary}</p>
               </div>
             </div>
@@ -157,16 +157,10 @@ export default function HandoffPage() {
 
           <div className="flex justify-end gap-3 mt-8">
             <Button
-              variant="outline"
-              onClick={() => navigate(`/manager/incidents/${id}/live`)}
-            >
-              Back to Dashboard
-            </Button>
-            <Button
               onClick={() => navigate(`/manager/incidents/${id}/live`)}
               icon={<ArrowRight className="w-4 h-4" />}
             >
-              Proceed to Resolution
+              Back to live board
             </Button>
           </div>
         </div>

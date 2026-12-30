@@ -5,7 +5,7 @@ import { db } from '@/services/firebase';
 import { submitGuestResponse } from '@/services/guestResponse.service';
 import { useAuth } from '@/contexts/AuthContext';
 import { AlertBanner } from '@/components/ui/AlertBanner';
-import { LanguageSwitcher, useGuestLanguage } from '@/components/ui/LanguageSwitcher';
+import { hindiActions, LanguageSwitcher, useGuestLanguage } from '@/components/ui/LanguageSwitcher';
 import { MapOverlay } from '@/components/crisis/MapOverlay';
 import {
   ShieldCheck, AlertCircle, MoveHorizontal, Loader2, Siren,
@@ -53,6 +53,8 @@ export default function AlertDetailPage() {
   const navigate = useNavigate();
   const [lang, setLang] = useGuestLanguage();
 
+  const [note, setNote] = useState('');
+  const hindi = lang === 'hi';
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [error, setError]           = useState('');
 
@@ -81,11 +83,11 @@ export default function AlertDetailPage() {
         guestName:   firebaseUser.displayName ?? user?.displayName ?? 'Guest',
         roomLabel:   user?.roomId ?? 'Unknown',
         floorLabel:  'Unknown',
-        status,
+        status, note: note.trim(),
       });
       navigate(`/guest/incidents/${id}/check-in`);
     } catch {
-      setError('Failed to submit status. Please try again.');
+      setError(hindi ? 'जवाब नहीं भेजा गया। फिर प्रयास करें।' : 'Failed to submit status. Please try again.');
     } finally {
       setSubmitting(null);
     }
@@ -93,7 +95,7 @@ export default function AlertDetailPage() {
 
   const message = lang === 'hi' && alert?.messageHi ? alert.messageHi : alert?.messageEn;
   if (!alert || alert.state === 'resolved') {
-    return <p role="status">{verified ? message : 'Current alert unavailable. Check with property staff.'}</p>;
+    return <p role="status">{verified ? message : hindi ? 'संदेश उपलब्ध नहीं है। स्टाफ से संपर्क करें।' : 'Current alert unavailable. Check with property staff.'}</p>;
   }
 
   return (
@@ -105,10 +107,10 @@ export default function AlertDetailPage() {
       <div className="glass-card p-5 mb-6 border-2 border-red-700 bg-red-950/20">
         <div className="flex items-center gap-3 mb-3">
           <Siren className="w-5 h-5 text-red-400" />
-          <span className="text-xs font-bold uppercase tracking-widest text-red-300">Property alert</span>
+          <span className="text-xs font-bold uppercase tracking-widest text-red-300">{hindi ? 'चेतावनी' : 'Property alert'} · #{id?.slice(-6)}</span>
         </div>
         <p className="text-white font-bold text-lg leading-snug mb-3">{message}</p>
-        {!verified && <p role="status">Cached alert. Current status unverified.</p>}
+        {!verified && <p role="status">{hindi ? 'पुराना संदेश। स्थिति की पुष्टि नहीं हुई।' : 'Cached alert. Current status unverified.'}</p>}
       </div>
 
       {/* Map Overlay — spatial awareness */}
@@ -125,9 +127,12 @@ export default function AlertDetailPage() {
 
       {error && <div className="mb-4"><AlertBanner type="danger" dismissible>{error}</AlertBanner></div>}
 
-      {/* Status selection */}
+      <label className="block mb-4">{hindi ? 'अभी कहाँ हैं? (वैकल्पिक)' : 'Current location (optional)'}
+        <input className="block w-full p-3 bg-slate-900" value={note} maxLength={120} onChange={e => setNote(e.target.value)} />
+      </label>
+      {hindi && !alert.messageHi && <p>हिन्दी अनुवाद उपलब्ध नहीं है। मूल संदेश अंग्रेज़ी में है।</p>}
       <p className="text-sm font-semibold text-slate-300 mb-4 text-center uppercase tracking-wide">
-        What is your current status?
+        {hindi ? 'आपकी स्थिति क्या है?' : 'What is your current status?'}
       </p>
 
       <div className="space-y-3 flex-1">
@@ -148,8 +153,8 @@ export default function AlertDetailPage() {
               }
             </span>
             <div>
-              <p className={`text-lg font-bold ${opt.color}`}>{opt.label}</p>
-              <p className="text-xs text-slate-400 mt-0.5">{opt.sublabel}</p>
+              <p className={`text-lg font-bold ${opt.color}`}>{hindi ? hindiActions[opt.status] : opt.label}</p>
+              <p className="text-xs text-slate-400 mt-0.5">{hindi ? {safe:'मैं चल सकता हूँ और खतरे में नहीं हूँ',need_help:'मैं बात कर सकता हूँ लेकिन मदद चाहिए',unable_to_move:'मैं घायल हूँ या फँसा हूँ'}[opt.status] : opt.sublabel}</p>
             </div>
           </button>
         ))}

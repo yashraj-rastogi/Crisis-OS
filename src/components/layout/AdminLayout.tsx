@@ -44,20 +44,20 @@ export function AdminLayout() {
         </nav>
         <div className="p-3 border-t border-slate-800">
           <div className="px-3 py-2 text-xs text-slate-500 mb-1">{user?.email}</div>
-          <button onClick={handleLogout} className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-red-400 hover:bg-red-900/10 w-full transition-colors">
+          <button aria-label="Sign out" onClick={handleLogout} className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-red-400 hover:bg-red-900/10 w-full transition-colors">
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
         </div>
       </aside>
 
       {/* Mobile header */}
-      <div className="flex-1 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col">
         <header className="md:hidden flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900/50">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-primary-400" />
             <span className="text-sm font-bold text-white">Crisis OS</span>
           </div>
-          <button onClick={handleLogout} className="text-slate-400 p-2"><LogOut className="w-4 h-4" /></button>
+          <button aria-label="Sign out" onClick={handleLogout} className="text-slate-400 p-2"><LogOut className="w-4 h-4" /></button>
         </header>
         {/* Mobile nav tabs */}
         <nav className="md:hidden flex overflow-x-auto border-b border-slate-800 bg-slate-900/30 px-2">

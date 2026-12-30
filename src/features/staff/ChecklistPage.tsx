@@ -1,7 +1,5 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import { getIncident } from '@/services/incident.service';
 import { Timestamp, doc, setDoc, collection, serverTimestamp, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { COLLECTIONS } from '@/lib/constants';
@@ -14,7 +12,7 @@ import toast from 'react-hot-toast';
 
 export default function ChecklistPage() {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
+  const [ready, setReady] = useState(false);
   const navigate  = useNavigate();
 
   const [incident, setIncident]   = useState<IncidentDoc | null>(null);
@@ -26,9 +24,10 @@ export default function ChecklistPage() {
   // Load incident
   useEffect(() => {
     if (!id) return;
-    getIncident(id)
-      .then((inc) => { setIncident(inc); setLoading(false); })
-      .catch(() => { setError('Failed to load incident.'); setLoading(false); });
+    return onSnapshot(doc(db, COLLECTIONS.INCIDENTS, id), snap => {
+      setIncident(snap.exists() ? { ...snap.data(), id } as IncidentDoc : null);
+      setLoading(false);
+    }, () => { setIncident(null); setError('Failed to load incident.'); setLoading(false); });
   }, [id]);
 
   // Realtime checklist subscription — filtered server-side to avoid full-collection scans
@@ -52,29 +51,10 @@ export default function ChecklistPage() {
         } as ChecklistItem;
       });
       setItems(items);
-    });
+      setReady(true);
+    }, () => { setItems([]); setError('Checklist unavailable. Reload to retry.'); });
     return unsub;
   }, [id]);
-
-  // Create checklist items from AI output when component mounts
-  useEffect(() => {
-    if (!incident?.aiOutput || items.length > 0 || !user) return;
-    const createItems = async () => {
-      for (const [i, task] of incident.aiOutput!.staffChecklist.entries()) {
-        const itemId = `${incident.id}_staff_${i}`;
-        await setDoc(doc(db, COLLECTIONS.CHECKLISTS, itemId), {
-          id:          itemId,
-          incidentId:  incident.id,
-          assignedTo:  user.uid,
-          task,
-          isComplete:  false,
-          isBlocked:   false,
-          createdAt:   serverTimestamp(),
-        }, { merge: true });
-      }
-    };
-    createItems().catch(console.error);
-  }, [incident, items.length, user]);
 
   const handleToggle = async (item: ChecklistItem) => {
     if (completing) return;
@@ -150,7 +130,7 @@ export default function ChecklistPage() {
           <button
             key={item.id}
             onClick={() => handleToggle(item)}
-            disabled={completing === item.id}
+            disabled={incident?.state !== 'active' || !!completing}
             className={`w-full glass-card p-4 flex items-center gap-3 text-left transition-all hover:bg-slate-800/50
               ${item.isComplete ? 'opacity-60' : ''}`}
           >
@@ -166,13 +146,14 @@ export default function ChecklistPage() {
 
         {items.length === 0 && (
           <div className="glass-card p-8 text-center">
-            <p className="text-slate-400">AI checklist is being generated…</p>
+            <p className="text-slate-400">{ready ? 'No tasks were published.' : 'Loading tasks…'}</p>
           </div>
         )}
       </div>
 
       {/* Report Update CTA */}
       <Button
+        disabled={incident?.state !== 'active'}
         variant="outline"
         className="w-full"
         onClick={() => navigate(`/staff/incidents/${id}/update`)}

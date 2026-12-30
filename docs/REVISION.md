@@ -39,3 +39,15 @@ The [browser drill](../tests/drill.cjs) exercises separate manager, guest and re
 The [workflow](../.github/workflows/drill.yml) builds the frontend and functions, runs unit and access tests and exercises the browser drill. It has read-only repository permissions and no deployment step. Review its actual run before claiming hosted CI results.
 
 A useful interview example is the difference between a queued request, a confirmed database write and a manager acknowledgement. Demonstrate a connection loss and recovery, then close the drill and reload the responder view. Report only observed prototype behavior. The tests do not certify service availability, device compatibility, emergency response times or real-world outcomes.
+
+## Phase 5 • Multi-user drills
+
+Approval creates one shared checklist per incident from the available staff tasks. Existing active incidents do not get a retroactive checklist. Two staff sessions can update completion and see the result after reload. Only active incidents accept new staff updates. Drafts store both languages together. Editing English clears Hindi so the reviewer can supply a matching translation.
+
+Every new guest status increments the incident report version in the same batch. To close an incident, a manager reads the current version and outstanding reports from the server, records a reason and confirms the outstanding response IDs. A newer report invalidates the review. Acknowledgement alone does not resolve a request. The closure record remains internal. Handoff viewers monitor the published incident state and clear their view on closure, connection loss or expiry.
+
+**Rollout requires compatible clients and Firestore rules.** Test in staging and refresh installed PWAs before resuming drills. Older clients cannot send status updates under these rules. Check pending offline submissions before changing versions or clearing browser data. The shared report counter can become a contention point. Load-test at the intended property size before a pilot.
+
+Use the demonstration project only. With local Auth and Firestore emulators running for `demo-crisis`, start Vite with `VITE_USE_EMULATORS=true`. The admin console can create a sensor draft and seed five anonymous profiles for an active incident. Four submit reports and the fifth remains pending. Each run adds new profiles. Restart with empty emulators for repeatable counts. Production builds disable these controls.
+
+The browser drill also checks that the active responder view clears before reload, two staff sessions share five tasks, a submitted location reaches the responder and a staff form opened before closure becomes read-only. The access suite covers competing approvals, stale closure reviews, late writes and separation of guest alerts from internal closure details.

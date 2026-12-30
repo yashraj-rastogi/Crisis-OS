@@ -1,3 +1,4 @@
+import { useAuth } from '@/contexts/AuthContext';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import { useState, useEffect } from 'react';
@@ -10,6 +11,7 @@ import { MapOverlay } from '@/components/crisis/MapOverlay';
 import { Shield, AlertTriangle, Info, Clock, Loader2, HeartPulse, UserX, Activity } from 'lucide-react';
 
 export default function ResponderViewPage() {
+  const { logout } = useAuth();
   const { id } = useParams<{ id: string }>();
   
   const [loading, setLoading] = useState(true);
@@ -21,6 +23,7 @@ export default function ResponderViewPage() {
     if (!id) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
+    let stop: (() => void) | undefined;
     let unsubscribe: (() => void) | undefined;
     setLoading(true);
     setError('');
@@ -29,6 +32,8 @@ export default function ResponderViewPage() {
     const close = () => {
       if (disposed) return;
       disposed = true;
+      stop?.();
+      clearTimeout(timer);
       unsubscribe?.();
       setSummary(null);
       setLiveAggregates(null);
@@ -37,27 +42,27 @@ export default function ResponderViewPage() {
     };
     window.addEventListener('offline', close);
     let opened = false;
-    const stop = onSnapshot(doc(db, 'guestAlerts', id), { includeMetadataChanges: true }, snap => {
+    stop = onSnapshot(doc(db, 'guestAlerts', id), { includeMetadataChanges: true }, snap => {
       if (disposed) return;
       if (snap.metadata.fromCache) { if (opened || !navigator.onLine) close(); return; }
       if (snap.data()?.state !== 'active') return close();
       if (opened) return;
       opened = true;
       getHandoffSummary(id).then(s => {
-      if (disposed) return;
-      if (!s) return close();
-      const remaining = s.generatedAt.getTime() + 60 * 60 * 1000 - Date.now();
-      if (remaining <= 0) return close();
-      timer = setTimeout(close, remaining);
-      setSummary(s);
-      setLoading(false);
-      unsubscribe = subscribeToResponseAggregates(id, setLiveAggregates, close);
+        if (disposed) return;
+        if (!s) return close();
+        const remaining = s.generatedAt.getTime() + 60 * 60 * 1000 - Date.now();
+        if (remaining <= 0) return close();
+        timer = setTimeout(close, remaining);
+        setSummary(s);
+        setLoading(false);
+        unsubscribe = subscribeToResponseAggregates(id, setLiveAggregates, close);
       }).catch(close);
     }, close);
     return () => {
       disposed = true;
       window.removeEventListener('offline', close);
-      stop();
+      stop?.();
       clearTimeout(timer);
       unsubscribe?.();
     };
@@ -78,6 +83,8 @@ export default function ResponderViewPage() {
         <AlertTriangle className="w-12 h-12 text-red-500 mb-4" />
         <h1 className="text-xl font-bold text-white mb-2">Access Denied</h1>
         <p className="text-slate-400 max-w-sm">{error || 'Handoff summary not found.'}</p>
+        <button className="p-3 underline" onClick={() => window.location.reload()}>Check access again</button>
+        <button className="p-3 underline" onClick={logout}>Sign out</button>
       </div>
     );
   }
@@ -102,6 +109,7 @@ export default function ResponderViewPage() {
             </div>
             <div>
               <h1 className="text-lg font-bold text-white">Responder Command View</h1>
+              <button className="py-2 underline" onClick={logout}>Sign out</button>
               <p className="text-xs text-slate-400">{liveAggregates?.verified ? 'Live reports' : 'Snapshot · updates unverified'} • Incident #{id?.slice(0, 8)}</p>
             </div>
           </div>
@@ -120,11 +128,14 @@ export default function ResponderViewPage() {
         <section className="glass-card p-6 border-l-4 border-l-primary-500">
           <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-2">
             <Info className="w-4 h-4" />
-            Situation Overview
+            Published property message
           </h2>
           <p className="text-lg text-slate-200 leading-relaxed mb-4">
             {summary.summary}
           </p>
+          {summary.timeline.filter(event => event.type === 'staff_update').slice(-3).map(event => (
+            <p className="break-words mb-2" key={event.id}>Staff · {event.timestamp.toLocaleString()} · {event.message}</p>
+          ))}
           <div className="flex flex-wrap gap-4 text-sm text-slate-400">
             <div className="flex items-center gap-1">
               <AlertTriangle className="w-4 h-4 text-amber-500" />
@@ -188,14 +199,14 @@ export default function ResponderViewPage() {
               </div>
             ) : (
               criticalGuests.map(g => (
-                <div key={g.id} className="p-4 flex items-center justify-between hover:bg-slate-800/30 transition-colors">
+                <div key={g.id} className="p-4 flex flex-wrap gap-2 items-center justify-between hover:bg-slate-800/30 transition-colors">
                   <div>
                     <div className="font-medium text-slate-200 flex items-center gap-2">
-                      {g.roomLabel === 'Unknown' ? 'Room unknown' : g.roomLabel} {g.note && ' · ' + g.note}
+                      {g.roomLabel === 'Unknown' ? 'Room unknown' : g.roomLabel}
                       <span className="text-xs text-slate-500 font-normal">({g.guestName})</span>
                     </div>
                     <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{g.floorLabel}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{g.floorLabel === 'Unknown' ? 'Floor unknown' : g.floorLabel}</span>
                       {g.zone && <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{g.zone}</span>}
                     </div>
                   </div>
@@ -206,7 +217,7 @@ export default function ResponderViewPage() {
                       {g.status.replace(/_/g, ' ')}
                     </div>
                     {g.note && (
-                      <div className="text-xs text-slate-400 mt-2 max-w-[200px] truncate" title={g.note}>
+                      <div className="text-xs text-slate-400 mt-2 max-w-[200px] break-words" title={g.note}>
                         "{g.note}"
                       </div>
                     )}

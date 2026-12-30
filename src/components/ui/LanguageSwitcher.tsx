@@ -14,7 +14,7 @@ const STORAGE_KEY = 'crisis_os_lang';
 export function useGuestLanguage(): [SupportedLanguage, (l: SupportedLanguage) => void] {
   const [lang, setLangState] = useState<SupportedLanguage>(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
-    return (stored as SupportedLanguage) ?? 'en';
+    return stored === 'hi' ? 'hi' : 'en';
   });
 
   const setLang = (l: SupportedLanguage) => {
@@ -31,7 +31,7 @@ interface LanguageSwitcherProps {
   className?: string;
 }
 
-const LANGUAGES: SupportedLanguage[] = ['en', 'hi', 'es', 'fr'];
+const LANGUAGES: SupportedLanguage[] = ['en', 'hi'];
 
 export function LanguageSwitcher({ value, onChange, className = '' }: LanguageSwitcherProps) {
   const [open, setOpen] = useState(false);
@@ -84,3 +84,7 @@ export function LanguageSwitcher({ value, onChange, className = '' }: LanguageSw
     </div>
   );
 }
+
+export const hindiActions = {
+  safe: 'मैं सुरक्षित हूँ', need_help: 'मुझे मदद चाहिए', unable_to_move: 'मैं हिल नहीं सकता', pending: 'अभी जवाब नहीं दिया',
+};

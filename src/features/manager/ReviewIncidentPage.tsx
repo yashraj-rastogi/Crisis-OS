@@ -71,7 +71,10 @@ export default function ReviewIncidentPage() {
 
   const save = async (proceed: boolean) => {
     if (!id || saving) return;
-    if (aiOutput && !editedMessage.trim()) return setEditingMessage(true);
+    if (aiOutput && !editedMessage.trim()) {
+      setEditingMessage(true);
+      return;
+    }
     setSaving(true);
     try {
       if (aiOutput) await runTransaction(db, async tx => {
@@ -98,6 +101,7 @@ export default function ReviewIncidentPage() {
     return (
       <div className="page-container py-6">
         <AlertBanner type="danger">{error || 'Incident not found.'}</AlertBanner>
+        <Button onClick={() => navigate('/manager/dashboard')}>Return to dashboard</Button>
       </div>
     );
   }
@@ -162,7 +166,7 @@ export default function ReviewIncidentPage() {
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Guest Alert Message</p>
               <button
                 onClick={() => { setEditingMessage(!editingMessage); }}
-                className="flex items-center gap-1.5 text-xs text-primary-400 hover:text-primary-300 transition-colors"
+                className="flex min-h-[44px] items-center gap-1.5 text-xs text-primary-400 hover:text-primary-300 transition-colors"
               >
                 <Edit3 className="w-3 h-3" />
                 {editingMessage ? 'Done' : 'Edit'}
@@ -170,6 +174,7 @@ export default function ReviewIncidentPage() {
             </div>
             {editingMessage ? (
               <Textarea
+                label="English message"
                 value={editedMessage}
                 onChange={(e) => { setDirty(true); setEditedMessage(e.target.value); setHi(''); }}
                 rows={4}

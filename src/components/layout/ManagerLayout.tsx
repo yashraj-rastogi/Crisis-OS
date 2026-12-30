@@ -14,7 +14,7 @@ export function ManagerLayout() {
       {/* Top navbar */}
       <header className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-slate-800 bg-slate-900/50 backdrop-blur-sm sticky top-0 z-30">
         <div className="flex items-center gap-4">
-          <NavLink to="/manager/dashboard" className="flex items-center gap-2.5">
+          <NavLink aria-label="Crisis OS dashboard" to="/manager/dashboard" className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-primary-900/50 border border-primary-800 flex items-center justify-center">
               <ShieldAlert className="w-4 h-4 text-primary-400" />
             </div>

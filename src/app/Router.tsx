@@ -48,6 +48,12 @@ import CheckInPage from '@/features/guest/CheckInPage';
 // Responder
 const ResponderViewPage = lazy(() => import('@/features/responder/ResponderViewPage'));
 
+function ResponderHome() {
+  const { logout } = useAuth();
+  return <main className="p-6"><p>Open the handoff link shared by your property manager.</p>
+    <button className="p-3 underline" onClick={logout}>Sign out</button></main>;
+}
+
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <LoadingScreen />;
@@ -119,7 +125,7 @@ export function AppRouter() {
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['responder','manager','org_admin']} />}>
-              <Route path="/responder" element={<p className="p-6">Open the handoff link shared by your property manager.</p>} />
+              <Route path="/responder" element={<ResponderHome />} />
               <Route path="/responder/incidents/:id/view" element={<ResponderViewPage />} />
             </Route>
 

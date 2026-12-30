@@ -78,14 +78,14 @@ async function submitLocked(params: SubmitResponseParams): Promise<Delivery> {
   return 'confirmed';
 }
 
-async function commitResponse(params: SubmitResponseParams) {
+export async function commitResponse(params: SubmitResponseParams, client = db) {
   const { incidentId, guestUid, ...rest } = params;
 
   // Deterministic ID = no duplicates per guest per incident
   const docId = `${incidentId}_${guestUid}`;
-  const responseRef = doc(db, COLLECTIONS.GUEST_RESPONSES, docId);
+  const responseRef = doc(client, COLLECTIONS.GUEST_RESPONSES, docId);
 
-  const batch = writeBatch(db);
+  const batch = writeBatch(client);
   batch.set(
     responseRef,
     {
@@ -102,7 +102,7 @@ async function commitResponse(params: SubmitResponseParams) {
   );
 
   // Timeline event
-  const event = doc(collection(db, COLLECTIONS.TIMELINE));
+  const event = doc(collection(client, COLLECTIONS.TIMELINE));
   batch.set(event, {
     id: event.id,
     timestamp: serverTimestamp(),
@@ -113,7 +113,7 @@ async function commitResponse(params: SubmitResponseParams) {
     message: `Guest ${rest.guestName} (${rest.roomLabel}) reported: ${rest.status}`,
     metadata: { status: rest.status, roomLabel: rest.roomLabel },
   });
-  batch.update(doc(db, COLLECTIONS.INCIDENTS, incidentId), { reportVersion: increment(1) });
+  batch.update(doc(client, COLLECTIONS.INCIDENTS, incidentId), { reportVersion: increment(1) });
   await batch.commit();
 }
 

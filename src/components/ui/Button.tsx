@@ -19,15 +19,15 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary:
-    'bg-primary-600 text-white hover:bg-primary-500 active:bg-primary-700 shadow-lg shadow-primary-900/30',
+    'bg-primary-700 text-white hover:bg-primary-800 active:bg-primary-700 shadow-lg shadow-primary-900/30',
   danger:
-    'bg-red-600 text-white hover:bg-red-500 active:bg-red-700',
+    'bg-red-700 text-white hover:bg-red-800 active:bg-red-700',
   ghost:
     'bg-transparent text-slate-300 hover:bg-slate-800 hover:text-white',
   outline:
     'bg-transparent border border-slate-700 text-slate-200 hover:border-slate-500 hover:bg-slate-800/50',
   success:
-    'bg-emerald-600 text-white hover:bg-emerald-500 active:bg-emerald-700',
+    'bg-emerald-700 text-white hover:bg-emerald-800 active:bg-emerald-700',
 };
 
 const sizeStyles: Record<ButtonSize, string> = {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { triggerMockSensorIncident, simulateGuestResponses } from '@/services/demo.service';
+import { drillEnabled, triggerMockSensorIncident, simulateGuestResponses } from '@/services/demo.service';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import toast from 'react-hot-toast';
@@ -11,6 +11,8 @@ export default function DrillConsolePage() {
   const [loadingIoT, setLoadingIoT] = useState(false);
   const [loadingGuest, setLoadingGuest] = useState(false);
   const [incidentId, setIncidentId] = useState('');
+
+  if (!drillEnabled) return <p className="p-6">Drills are available only in the local Firebase emulator.</p>;
 
   const handleIoTTrigger = async () => {
     if (!user?.propertyId || !user?.orgId) {
@@ -51,11 +53,11 @@ export default function DrillConsolePage() {
       </div>
 
       <div className="glass-card p-5 space-y-4">
-        <div className="flex items-start gap-4 border-b border-slate-800 pb-4">
+        <div className="flex flex-col sm:flex-row items-start gap-4 border-b border-slate-800 pb-4">
           <div className="p-3 rounded-full bg-red-900/30 text-red-400">
             <Flame className="w-6 h-6" />
           </div>
-          <div className="flex-1">
+          <div className="w-full min-w-0 flex-1">
             <h3 className="text-lg font-semibold text-white">1. Simulate IoT Sensor Alert</h3>
             <p className="text-sm text-slate-400 mt-1 mb-3">
               Automatically creates a draft fire incident as if triggered by a connected smoke detector in the Main Kitchen.
@@ -66,19 +68,19 @@ export default function DrillConsolePage() {
           </div>
         </div>
 
-        <div className="flex items-start gap-4 pt-2">
+        <div className="flex flex-col sm:flex-row items-start gap-4 pt-2">
           <div className="p-3 rounded-full bg-indigo-900/30 text-indigo-400">
             <Users className="w-6 h-6" />
           </div>
-          <div className="flex-1 space-y-3">
+          <div className="w-full min-w-0 flex-1 space-y-3">
             <div>
               <h3 className="text-lg font-semibold text-white">2. Seed Mock Guest Responses</h3>
               <p className="text-sm text-slate-400 mt-1">
-                Generates 5 dummy guest check-ins (Safe, Need Help, Unable to Move) for an active incident to test the Live Dashboard.
+                Adds five guests (two safe, one requesting help, one unable to move and one awaiting check-in) for an active incident to test the Live Dashboard.
               </p>
             </div>
             <Input 
-              placeholder="Incident ID" 
+              aria-label="Incident ID" placeholder="Incident ID"
               value={incidentId} 
               onChange={e => setIncidentId(e.target.value)} 
             />

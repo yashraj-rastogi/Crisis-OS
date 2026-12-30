@@ -143,7 +143,7 @@ export default function LayoutSetupPage() {
           {error && <AlertBanner type="danger" dismissible className="mb-4">{error}</AlertBanner>}
 
           {/* Add floor */}
-          <div className="flex gap-2 mb-6">
+          <div className="flex flex-col sm:flex-row gap-2 mb-6">
             <Input placeholder="Floor label (e.g. Floor 1)" value={floorLabel} onChange={(e) => setFloorLabel(e.target.value)} className="flex-1" />
             <Button onClick={handleAddFloor} loading={loading} icon={<Plus className="w-4 h-4" />} disabled={!floorLabel.trim()}>Add Floor</Button>
           </div>
@@ -155,7 +155,7 @@ export default function LayoutSetupPage() {
             <div className="space-y-2">
               {floors.map((floor) => (
                 <div key={floor.id} className="border border-slate-800 rounded-xl overflow-hidden">
-                  <div className="flex items-center justify-between px-4 py-3 bg-slate-800/30 cursor-pointer" onClick={() => setExpandedFloor(expandedFloor === floor.id ? null : floor.id)}>
+                  <div className="flex flex-wrap items-center justify-between px-4 py-3 bg-slate-800/30 cursor-pointer" onClick={() => setExpandedFloor(expandedFloor === floor.id ? null : floor.id)}>
                     <div className="flex items-center gap-2">
                       {expandedFloor === floor.id ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                       <span className="text-sm font-medium text-slate-200">{floor.label}</span>
@@ -167,8 +167,8 @@ export default function LayoutSetupPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <button onClick={(e) => { e.stopPropagation(); setAddingRoomTo(floor.id); setExpandedFloor(floor.id); }} className="text-xs text-primary-400 hover:text-primary-300"><DoorOpen className="w-4 h-4" /></button>
-                      <button onClick={(e) => { e.stopPropagation(); handleDeleteFloor(floor.id); }} className="text-xs text-red-400 hover:text-red-300"><Trash2 className="w-4 h-4" /></button>
+                      <button aria-label={"Add room to " + floor.label} onClick={(e) => { e.stopPropagation(); setAddingRoomTo(floor.id); setExpandedFloor(floor.id); }} className="p-2 text-xs text-primary-400 hover:text-primary-300"><DoorOpen className="w-4 h-4" /></button>
+                      <button aria-label={"Delete " + floor.label} onClick={(e) => { e.stopPropagation(); handleDeleteFloor(floor.id); }} className="p-2 text-xs text-red-400 hover:text-red-300"><Trash2 className="w-4 h-4" /></button>
                     </div>
                   </div>
                   {expandedFloor === floor.id && (
@@ -178,13 +178,13 @@ export default function LayoutSetupPage() {
                         <label className="text-xs text-slate-400 uppercase tracking-wide font-semibold flex items-center gap-1.5 mb-2">
                           <ImagePlus className="w-3.5 h-3.5" /> Floor Plan Image
                         </label>
-                        <div className="flex gap-2">
+                        <div className="flex flex-col sm:flex-row gap-2">
                           <input
                             type="text"
                             placeholder="https://example.com/floor-plan.png"
                             value={mapUrls[floor.id] || ''}
                             onChange={(e) => setMapUrls({ ...mapUrls, [floor.id]: e.target.value })}
-                            className="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-200
+                            aria-label="Floor plan URL" className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-200
                               placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
                           />
                           <button
@@ -222,7 +222,7 @@ export default function LayoutSetupPage() {
                         </div>
                       ))}
                       {addingRoomTo === floor.id && (
-                        <div className="flex gap-2 pt-2">
+                        <div className="flex flex-col sm:flex-row gap-2 pt-2">
                           <Input placeholder="Room (e.g. 201)" value={roomLabel} onChange={(e) => setRoomLabel(e.target.value)} className="flex-1" />
                           <Input placeholder="Zone" value={roomZone} onChange={(e) => setRoomZone(e.target.value)} className="w-28" />
                           <Button size="sm" onClick={() => handleAddRoom(floor.id)} disabled={!roomLabel.trim()}>Add</Button>

@@ -138,6 +138,7 @@ export function MapOverlay({
   }
 
   // ─── No floors with maps ────────────────────────────────────
+  if (!editable && !floors.some(floor => floor.mapImageUrl)) return null;
   if (floors.length === 0) {
     return (
       <div className="glass-card p-6 text-center">
@@ -249,7 +250,7 @@ export function MapOverlay({
           <div className="flex flex-col items-center justify-center h-full text-center p-6">
             <MapIcon className="w-12 h-12 text-slate-700 mb-3" />
             <p className="text-sm text-slate-400 mb-1">No map uploaded for {currentFloor?.label}</p>
-            <p className="text-xs text-slate-500">Upload a floor plan image in Admin Setup.</p>
+            {editable && <p className="text-xs text-slate-500">Upload a floor plan image in Admin Setup.</p>}
           </div>
         )}
       </div>

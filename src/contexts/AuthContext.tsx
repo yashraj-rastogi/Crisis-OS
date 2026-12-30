@@ -94,11 +94,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         } catch { sessionStorage.removeItem(key); }
       }
-      if (!account.isAnonymous) void refreshUser().catch(() => setLoading(false));
+      let initializing = !account.isAnonymous;
+      if (initializing) void refreshUser().catch(() => {
+        if (auth.currentUser === account) setLoading(false);
+      }).finally(() => { initializing = false; });
       stop = onSnapshot(doc(db, COLLECTIONS.USERS, account.uid), {includeMetadataChanges:true}, snap => {
         if (auth.currentUser !== account || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
         const data = snap.data();
-        if (!data && !account.isAnonymous && revision.current) return;
+        if (!data && initializing) return;
         const profile = data ? {
           uid: account.uid, email: account.email ?? '', role: data.role,
           displayName: account.displayName ?? data.displayName ?? 'User',

@@ -95,11 +95,12 @@ service cloud.firestore {
         let event = getAfter(/databases/$(database)/documents/timeline/$(key)).data;
         let sent = getAfter(/databases/$(database)/documents/timeline/$(key + '_broadcast')).data;
         return manager(resource.data.propertyId)
-          && ((resource.data.state == 'draft' && d.state == 'active' && event.type == 'manager_approved')
+          && ((resource.data.state == 'draft' && d.state == 'active' && event.type == 'manager_approved'
+              && !d.diff(resource.data).affectedKeys().hasAny(['closure','resolvedAt']))
             || (resource.data.state == 'active' && d.state == 'resolved' && event.type == 'incident_resolved'
               && d.resolvedAt == request.time && d.closure.uid == request.auth.uid
               && d.closure.version == resource.data.get('reportVersion', 0)
-              && d.closure.outstanding is list && d.closure.reason is string && d.closure.reason.matches('.*[^ ].*')))
+              && d.closure.outstanding is list && d.closure.reason is string && d.closure.reason.matches('(?s).*[^ ].*')))
           && d.diff(resource.data).affectedKeys().hasOnly(['state','broadcastScope','broadcastSentAt','resolvedAt','closure'])
           && d.broadcastSentAt == request.time && d.broadcastScope == 'all'
           && alert.state == d.state && alert.sentAt == request.time && alert.incidentId == id
@@ -144,6 +145,7 @@ service cloud.firestore {
           && d.guestUid == request.auth.uid && id == d.incidentId + '_' + request.auth.uid && d.id == id
           && d.guestName == me().displayName && d.roomLabel == (me().roomId == null ? 'Unknown' : me().roomId)
           && getAfter(/databases/$(database)/documents/incidents/$(d.incidentId)).data.reportVersion == inc(d.incidentId).get('reportVersion', 0) + 1
+          && d.get('note', '') is string && d.get('note', '').size() <= 120
           && d.status in ['safe','need_help','unable_to_move'] && d.updatedAt == request.time
           && inc(d.incidentId).propertyId == d.propertyId && inc(d.incidentId).state == 'active';
       }
@@ -179,6 +181,7 @@ service cloud.firestore {
       allow create: if signed() && (request.resource.data.type != 'request_acknowledged' || validAcknowledgement(request.resource.data)) && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole == me().role && request.resource.data.timestamp == request.time
         && inc(request.resource.data.incidentId).state != 'resolved'
+        && (request.resource.data.type != 'staff_update' || inc(request.resource.data.incidentId).state == 'active')
         && (team(inc(request.resource.data.incidentId).propertyId) || guestEvent(request.resource.data))
         && (!(request.resource.data.type in ['broadcast_sent','manager_approved','incident_resolved'])
           || (manager(inc(request.resource.data.incidentId).propertyId)

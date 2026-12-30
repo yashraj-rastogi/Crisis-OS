@@ -106,6 +106,8 @@ try {
   const bump = b => b.update(doc(guest,path), {reportVersion:firestore.increment(1)});
   const report = data => bump(writeBatch(guest).set(ref,data)).commit();
   await deny(setDoc(ref,response));
+  await deny(report({...response, note: 'a'.repeat(121)}));
+  await deny(updateDoc(doc(guest,path), {reportVersion:firestore.increment(1)}));
   bump(batch);
   batch.set(ref, response);
   batch.set(doc(guest, 'timeline/event'), { actorUid: 'guest', actorRole: 'guest', type: 'guest_response',
@@ -141,6 +143,11 @@ try {
   await race('resolved');
   await deny(updateDoc(task,{isComplete:false,completedAt:null}));
   await deny(report(response));
+  await deny(setDoc(doc(staff,'timeline/late'), {actorUid:'staff',actorRole:'staff',
+    type:'staff_update', incidentId:'fire', timestamp:serverTimestamp(), message:'Too late'}));
+  const closed = (await read(doc(manager,path))).data();
+  assert.deepEqual(closed.closure, {...params.closure, uid:'manager'});
+  assert.equal((await read(doc(guest,'guestAlerts/fire'))).data().closure, undefined);
   await assert.rejects(service.createBroadcast(params));
   assert.equal((await read(doc(manager, path))).data().state, 'resolved');
   assert.equal((await list(rows(manager, 'broadcasts','incidentId','fire'))).size, 2);
